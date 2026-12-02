@@ -1,0 +1,14 @@
+Christmas Days — Champ Studio (by wtfchampion)
+===============================================
+
+How to export a Windows .exe file:
+1. Make sure Node.js (https://nodejs.org) is installed on your Windows PC.
+2. Put your custom logo next to these files named "logo.png" (already included).
+3. Double-click "build-exe.bat".
+4. Wait for the build to finish — your portable .exe and installer will appear inside the "release" folder!
+
+راهنمای گرفتن خروجی EXE در ویندوز:
+1. مطمئن شوید برنامه Node.js روی ویندوز شما نصب است.
+2. فایل لوگوی خودتان را با نام logo.png کنار همین فایل‌ها بگذارید (از قبل قرار داده شده است).
+3. روی فایل build-exe.bat دابل کلیک کنید تا مراحل ساخت خودکار انجام شود.
+4. پس از پایان، فایل اجرایی Christmas Days داخل پوشه release ساخته می‌شود!

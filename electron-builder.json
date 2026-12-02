@@ -1,0 +1,38 @@
+{
+  "appId": "com.champstudio.christmasdays",
+  "productName": "Christmas Days",
+  "copyright": "Copyright © Champ Studio (wtfchampion)",
+  "directories": {
+    "output": "release"
+  },
+  "extraMetadata": {
+    "main": "electron-main.cjs",
+    "author": "wtfchampion <Champ Studio>"
+  },
+  "files": [
+    "dist/**/*",
+    "electron-main.cjs",
+    "logo.png",
+    "public/logo.png",
+    "public/game-logo.png"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/logo.png",
+    "artifactName": "Christmas-Days-${version}-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "shortcutName": "Christmas Days"
+  }
+}

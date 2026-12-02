@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Press Start 2P', monospace;
+    --font-pixel: 'Silkscreen', monospace;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-pixel);
+    background-color: #180709;
+    color: #fff8f6;
+  }
+}
+
+.font-display-pixel {
+  font-family: var(--font-display);
+}
+
+.font-ui-pixel {
+  font-family: var(--font-pixel);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-canvas {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Crisp 2px stepped pixel-art frame border in Red & Snow White */
+.pixel-panel {
+  background-color: rgba(34, 9, 12, 0.94);
+  border: 3px solid #fff8f6;
+  box-shadow:
+    0 0 0 3px #991b1b,
+    0 6px 0 3px #0f0405;
+}
+
+.pixel-panel-light {
+  background-color: #fff8f6;
+  color: #7f1d1d;
+  border: 3px solid #991b1b;
+  box-shadow:
+    0 0 0 3px #fff8f6,
+    0 6px 0 3px #450a0a;
+}
+
+.pixel-btn-red {
+  background-color: #dc2626;
+  color: #fff8f6;
+  border: 3px solid #fff8f6;
+  box-shadow: 0 4px 0 0 #7f1d1d;
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
+}
+
+.pixel-btn-red:hover:not(:disabled) {
+  background-color: #ef4444;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 0 #7f1d1d;
+}
+
+.pixel-btn-red:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 0 #7f1d1d;
+}
+
+.pixel-btn-white {
+  background-color: #fff8f6;
+  color: #991b1b;
+  border: 3px solid #dc2626;
+  box-shadow: 0 4px 0 0 #7f1d1d;
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
+}
+
+.pixel-btn-white:hover:not(:disabled) {
+  background-color: #fee2e2;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 0 #7f1d1d;
+}
+
+.pixel-btn-white:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 0 #7f1d1d;
+}
+
+/* Subtle candy-cane diagonal pixel stripe accent */
+.candy-trim {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #dc2626 0px,
+    #dc2626 8px,
+    #fff8f6 8px,
+    #fff8f6 16px
+  );
+}

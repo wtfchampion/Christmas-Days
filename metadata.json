@@ -1,0 +1,6 @@
+{
+  "name": "Christmas Days",
+  "description": "A cozy red-and-white pixel-art Christmas cabin mini-game by Champ Studio (wtfchampion).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,9 +1,9 @@
 @echo off
-title Christmas Days - Champ Studio EXE Builder
-echo ============================================
-echo   Christmas Days - Windows EXE Builder
+title Christmas Days - Champ Studio Standalone EXE Builder
+echo ======================================================
+echo   Christmas Days - Single Standalone EXE Builder
 echo   Studio: Champ Studio  ^|  Dev: wtfchampion
-echo ============================================
+echo ======================================================
 echo.
 
 where node >nul 2>nul
@@ -14,7 +14,7 @@ if %errorlevel% neq 0 (
 )
 
 if exist "logo.png" (
-    echo [1/4] Syncing logo.png into public\logo.png...
+    echo [1/4] Syncing studio logo.png into public\logo.png...
     copy /Y "logo.png" "public\logo.png" >nul
 )
 
@@ -33,7 +33,7 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-echo [3/4] Packaging Christmas Days.exe with Electron...
+echo [3/4] Packaging single standalone Christmas-Days.exe...
 call npm install --no-save electron electron-builder
 if %errorlevel% neq 0 (
     echo [ERROR] Failed to install electron-builder.
@@ -41,7 +41,7 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-call npx electron-builder --win --config electron-builder.json
+call npx electron-builder --win portable --config electron-builder.json
 if %errorlevel% neq 0 (
     echo [ERROR] EXE packaging failed.
     pause
@@ -49,6 +49,7 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo [4/4] Done! Your .exe files are inside the "release" folder.
+echo [4/4] Done! Single standalone EXE created:
+echo       release\Christmas-Days.exe
 if exist "release" start "" "release"
 pause

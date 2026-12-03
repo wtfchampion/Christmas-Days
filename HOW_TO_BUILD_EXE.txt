@@ -1,14 +1,18 @@
 Christmas Days — Champ Studio (by wtfchampion)
 ===============================================
 
-How to export a Windows .exe file:
+How to export a single standalone Windows .exe file:
 1. Make sure Node.js (https://nodejs.org) is installed on your Windows PC.
-2. Put your custom logo next to these files named "logo.png" (already included).
-3. Double-click "build-exe.bat".
-4. Wait for the build to finish — your portable .exe and installer will appear inside the "release" folder!
+2. Double-click "build-exe.bat".
+3. Wait for the build to finish — a single standalone executable will be created at:
+   release\Christmas-Days.exe
+   (Launches the game immediately on double-click, ready to bundle into your own installer!)
+4. To clear all Vite, release, and Electron build caches before a fresh build, double-click:
+   clean-build-cache.bat
 
-راهنمای گرفتن خروجی EXE در ویندوز:
+راهنمای گرفتن خروجی تک‌فایل EXE برای اینستالر شخصی:
 1. مطمئن شوید برنامه Node.js روی ویندوز شما نصب است.
-2. فایل لوگوی خودتان را با نام logo.png کنار همین فایل‌ها بگذارید (از قبل قرار داده شده است).
-3. روی فایل build-exe.bat دابل کلیک کنید تا مراحل ساخت خودکار انجام شود.
-4. پس از پایان، فایل اجرایی Christmas Days داخل پوشه release ساخته می‌شود!
+2. روی فایل build-exe.bat دابل کلیک کنید تا مراحل ساخت خودکار انجام شود.
+3. پس از پایان، یک تک‌فایل اجرایی مستقیم بدون اینستالر در مسیر زیر ساخته می‌شود که آیکون خود بازی را دارد و با اجرا مستقیماً بازی باز می‌شود:
+   release\Christmas-Days.exe
+4. هر زمان خواستید تمام کش‌های بیلد (dist، release، کش Vite و کش Electron/electron-builder) را پاک کنید، روی فایل clean-build-cache.bat دابل کلیک کنید.

@@ -1,6 +1,8 @@
 import { drawPixelCharacter } from './pixelCharacters';
 import {
+  CharacterPose,
   ConfettiParticle,
+  CustomSnowmanState,
   EmberParticle,
   FloatingToast,
   GuestNPC,
@@ -8,7 +10,11 @@ import {
   PlacedFurniture,
   PlaceableType,
   PlayerState,
+  PostcardFilter,
+  RoadPasserby,
+  SnowballParticle,
   Snowflake,
+  SnowmanPropPickup,
   SupplyCrate,
 } from './types';
 
@@ -31,6 +37,7 @@ export const FIREPLACE_POS = { x: 335, y: 88 };
 export const FUSEBOX_POS = { x: 164, y: 102 };
 export const WOODPILE_POS = { x: 120, y: 128 };
 export const SECRET_MOUND_POS = { x: 44, y: 248 };
+export const SLEIGH_POS = { x: 30, y: 278 };
 
 export interface StardewRenderState {
   time: number;
@@ -51,8 +58,18 @@ export interface StardewRenderState {
   furniture: PlacedFurniture[];
   crates: SupplyCrate[];
   guests: GuestNPC[];
+  roadPassersby: RoadPasserby[];
   player: PlayerState;
+  playerPoseOverride?: CharacterPose;
+  pianoPlayBeacon?: boolean;
+  customSnowman: CustomSnowmanState;
+  snowmanProps: SnowmanPropPickup[];
+  snowTracksActive: boolean;
+  sleighDiscovered: boolean;
+  postcardFilter: PostcardFilter | null;
+  cameraFlash: number;
   snowflakes: Snowflake[];
+  snowballs: SnowballParticle[];
   embers: EmberParticle[];
   confetti: ConfettiParticle[];
   toasts: FloatingToast[];
@@ -63,17 +80,16 @@ export interface StardewRenderState {
   selectedUid: string | null;
 }
 
-export function getLightPalette(theme: LightColorTheme): string[] {
-  switch (theme) {
-    case 'warm_gold':
-      return ['#FEF08A', '#FACC15', '#FB923C'];
-    case 'red_white':
-      return ['#EF4444', '#FFFFFF', '#FCA5A5'];
-    case 'rainbow':
-      return ['#EF4444', '#22C55E', '#3B82F6', '#FACC15'];
-    case 'ice_blue':
-      return ['#BAE6FD', '#FFFFFF', '#60A5FA'];
-  }
+export const CHRISTMAS_CYCLE_PALETTE = [
+  '#EF4444',
+  '#22C55E',
+  '#FACC15',
+  '#3B82F6',
+  '#FFF8F6',
+];
+
+export function getLightPalette(_theme?: LightColorTheme): string[] {
+  return CHRISTMAS_CYCLE_PALETTE;
 }
 
 export function getItemFootprint(type: PlaceableType): { w: number; h: number } {
@@ -81,16 +97,16 @@ export function getItemFootprint(type: PlaceableType): { w: number; h: number } 
     case 'tree':
       return { w: 34, h: 24 };
     case 'sofa':
-      return { w: 42, h: 20 };
+      return { w: 44, h: 20 };
     case 'armchair':
       return { w: 22, h: 20 };
     case 'table':
-      return { w: 34, h: 24 };
+      return { w: 36, h: 24 };
     case 'chair':
       return { w: 16, h: 16 };
     case 'rug_red':
     case 'rug_green':
-      return { w: 58, h: 36 };
+      return { w: 60, h: 36 };
     case 'lamp':
       return { w: 14, h: 14 };
     case 'snowman':
@@ -99,6 +115,38 @@ export function getItemFootprint(type: PlaceableType): { w: number; h: number } 
       return { w: 14, h: 14 };
     case 'gift_pile':
       return { w: 28, h: 18 };
+    case 'piano':
+      return { w: 38, h: 22 };
+    case 'clock':
+      return { w: 16, h: 22 };
+    case 'poinsettia':
+      return { w: 16, h: 16 };
+    case 'cocoa_cart':
+      return { w: 28, h: 18 };
+    case 'nutcracker':
+      return { w: 14, h: 16 };
+    case 'gingerbread':
+      return { w: 24, h: 18 };
+    case 'cookie_table':
+      return { w: 34, h: 20 };
+    case 'punch_table':
+      return { w: 30, h: 18 };
+    case 'bookshelf_xmas':
+      return { w: 32, h: 20 };
+    case 'hearth_bench':
+      return { w: 36, h: 18 };
+    case 'dinner_roast':
+      return { w: 40, h: 22 };
+    case 'record_player':
+      return { w: 22, h: 18 };
+    case 'train_set':
+      return { w: 34, h: 22 };
+    case 'cat_bed':
+      return { w: 20, h: 14 };
+    case 'snowglobe_stand':
+      return { w: 16, h: 18 };
+    case 'wreath_stand':
+      return { w: 26, h: 16 };
   }
 }
 
@@ -156,7 +204,10 @@ export class StardewCabinRenderer {
       }
     }
 
-    // 6. Y-Sorted Furniture + Fireplace Flames + Characters + Guests + Cat
+    // 5b. Collectible Snowman Props on snow
+    this.drawSnowmanProps(ctx, s.snowmanProps, t);
+
+    // 6. Y-Sorted Furniture + Custom Snowman + Guests + Player + Cat
     const drawables: Array<{ y: number; draw: () => void }> = [];
 
     for (const item of s.furniture) {
@@ -168,6 +219,11 @@ export class StardewCabinRenderer {
         draw: () => this.drawPlaceableItem(ctx, item, t, s, item.uid === s.selectedUid),
       });
     }
+
+    drawables.push({
+      y: s.customSnowman.y,
+      draw: () => this.drawCustomSnowman(ctx, s.customSnowman, t),
+    });
 
     for (const g of s.guests) {
       if (!g.arrived && g.x < -12) continue;
@@ -190,7 +246,7 @@ export class StardewCabinRenderer {
 
     drawables.push({
       y: s.player.y,
-      draw: () => this.drawPlayer(ctx, s.player, t),
+      draw: () => this.drawPlayer(ctx, s.player, t, s.playerPoseOverride),
     });
 
     drawables.sort((a, b) => a.y - b.y);
@@ -209,11 +265,17 @@ export class StardewCabinRenderer {
       );
     }
 
-    // 8. Heavy Snowfall Outside
+    // 8. Heavy Snowfall Outside + Playful Thrown Snowballs
     this.drawOutdoorSnow(ctx, s.snowflakes);
+    this.drawSnowballs(ctx, s.snowballs);
 
     // 9. Crafted Lighting Pass (reacts to Power Outage, Fireplace, Lamps & Light Theme!)
     this.applyLighting(ctx, t, s);
+
+    // 9b. Un-dimmed Bright Fuse Box Beacon when Power is Out
+    if (s.powerOut) {
+      this.drawFuseBoxBeacon(ctx, t);
+    }
 
     // 10. Confetti, Guest Bubbles & Toasts
     this.drawConfetti(ctx, s.confetti);
@@ -226,6 +288,17 @@ export class StardewCabinRenderer {
     this.drawPlayerSpacePrompt(ctx, s.player, t);
 
     ctx.restore();
+
+    // 11. Nostalgic Postcard Photo Filter & Camera Shutter Flash (screen space)
+    if (s.postcardFilter) {
+      this.applyPostcardFilter(ctx, s.postcardFilter);
+    }
+    if (s.cameraFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 252, 245, ${Math.min(1, s.cameraFlash)})`;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.restore();
+    }
   }
 
   private drawSnowyYard(
@@ -235,53 +308,201 @@ export class StardewCabinRenderer {
   ): void {
     const doorOpenTimer = s.doorOpenTimer;
     const secretFound = s.secretCrateFound;
-    // Winter night sky
-    ctx.fillStyle = '#0B1430';
-    ctx.fillRect(0, 0, 150, 56);
-    ctx.fillStyle = '#14234B';
-    ctx.fillRect(0, 56, 150, 52);
 
-    // Stars & crescent moon
+    // 1. Multi-band Winter Night Sky + Distant Aurora Hint
+    ctx.fillStyle = '#070E24';
+    ctx.fillRect(0, 0, 150, 34);
+    ctx.fillStyle = '#0D193C';
+    ctx.fillRect(0, 34, 150, 32);
+    ctx.fillStyle = '#152859';
+    ctx.fillRect(0, 66, 150, 34);
+
+    // Subtle soft emerald-blue winter aurora ribbon
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.08)';
+    ctx.fillRect(6, 20, 84, 6);
+    ctx.fillRect(20, 16, 56, 4);
+
+    // Prominent Luminous Full Winter Moon with soft glow halo & pixel craters
+    const mx = 114;
+    const my = 21;
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.12)';
+    ctx.fillRect(mx - 12, my - 12, 24, 24);
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.22)';
+    ctx.fillRect(mx - 9, my - 9, 18, 18);
     ctx.fillStyle = '#FEF9C3';
-    ctx.fillRect(20, 16, 8, 8);
-    ctx.fillStyle = '#0B1430';
-    ctx.fillRect(23, 15, 6, 6);
-    for (const [sx, sy] of [[44, 14], [72, 22], [98, 12], [122, 26], [56, 40]]) {
-      ctx.fillStyle = Math.sin(t * 3 + sx) > 0 ? '#FFFFFF' : '#94A3B8';
-      ctx.fillRect(sx, sy, 1, 1);
+    ctx.fillRect(mx - 6, my - 7, 12, 14);
+    ctx.fillRect(mx - 7, my - 6, 14, 12);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(mx - 5, my - 5, 8, 8);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(mx + 1, my - 3, 3, 2);
+    ctx.fillRect(mx - 3, my + 2, 2, 2);
+
+    // Twinkling stars in winter night sky
+    for (const [sx, sy, big] of [
+      [14, 12, 1], [38, 18, 0], [58, 10, 1], [82, 14, 0],
+      [26, 38, 0], [92, 34, 1], [138, 14, 1], [70, 44, 0],
+    ]) {
+      const twinkle = Math.sin(t * 2.8 + sx) > 0;
+      ctx.fillStyle = twinkle ? '#FFFBEB' : '#94A3B8';
+      ctx.fillRect(sx, sy, big && twinkle ? 1.5 : 1, big && twinkle ? 1.5 : 1);
     }
 
-    // Deep snowdrifts across front yard (y: 94..315)
+    // Soft Drifting Winter Night Clouds (clipped to sky band)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, 150, 74);
+    ctx.clip();
+    const clouds = [
+      { baseX: 18, y: 24, w: 30, speed: 3.4 },
+      { baseX: 84, y: 42, w: 36, speed: 2.2 },
+      { baseX: 132, y: 15, w: 26, speed: 4.1 },
+    ];
+    for (const c of clouds) {
+      const cx = ((c.baseX + t * c.speed) % 190) - 36;
+      ctx.fillStyle = 'rgba(30, 58, 95, 0.72)';
+      ctx.fillRect(Math.round(cx), c.y, c.w, 6);
+      ctx.fillRect(Math.round(cx + 5), c.y - 4, c.w - 10, 5);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.52)';
+      ctx.fillRect(Math.round(cx + 2), c.y - 1, c.w - 4, 4);
+      ctx.fillRect(Math.round(cx + 7), c.y - 4, c.w - 14, 3);
+      // Moonlit silver top edge
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.fillRect(Math.round(cx + 8), c.y - 4, c.w - 16, 1.5);
+    }
+    ctx.restore();
+
+    // Distant Snowy Forest Horizon Ridge (y: 72..98)
+    ctx.fillStyle = '#1E3A5F';
+    for (let hx = 0; hx < 150; hx += 10) {
+      const peak = 72 + ((hx * 7) % 14);
+      ctx.fillRect(hx, peak, 10, 98 - peak);
+      ctx.fillStyle = '#93C5FD';
+      ctx.fillRect(hx + 2, peak, 6, 2);
+      ctx.fillStyle = '#1E3A5F';
+    }
+
+    // 2. Layered Deep Snowdrifts across front yard (y: 94..315)
     ctx.fillStyle = '#CBD5E1';
     ctx.fillRect(0, 94, 150, 221);
     ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(0, 102, 146, 213);
+    ctx.fillRect(0, 102, 148, 213);
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(0, 112, 140, 203);
+    ctx.fillRect(0, 110, 144, 205);
 
-    // Shaded snow ridges
+    // Subtle contoured snowdrifts & icy shadows
     ctx.fillStyle = '#DBEAFE';
-    ctx.fillRect(8, 150, 48, 4);
-    ctx.fillRect(62, 198, 54, 4);
-    ctx.fillRect(16, 272, 76, 4);
+    ctx.fillRect(14, 150, 42, 4);
+    ctx.fillRect(58, 198, 56, 4);
+    ctx.fillRect(22, 272, 66, 4);
+    ctx.fillRect(88, 242, 48, 3);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(18, 148, 34, 2);
+    ctx.fillRect(62, 196, 46, 2);
+    ctx.fillRect(26, 270, 56, 2);
 
-    // Snowy Pines in yard
-    for (const [px, py] of [
-      [22, 102],
-      [82, 92],
-      [20, 206],
-    ]) {
-      ctx.fillStyle = '#3B2012';
-      ctx.fillRect(px - 2, py + 12, 4, 10);
-      for (let tier = 0; tier < 3; tier++) {
-        const w = 14 + tier * 6;
-        const ty = py - 12 + tier * 9;
-        ctx.fillStyle = '#14532D';
-        ctx.fillRect(px - Math.floor(w / 2), ty, w, 9);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(px - Math.floor(w / 2), ty, w, 2);
+    // Stepping-stone Winter Garden Path curving to Porch Steps
+    const stones: Array<[number, number, number, number]> = [
+      [96, 148, 9, 6],
+      [83, 150, 10, 6],
+      [70, 154, 9, 6],
+      [56, 158, 10, 6],
+      [42, 162, 9, 5],
+      [27, 165, 10, 5],
+      [12, 168, 10, 5],
+    ];
+    for (const [sx, sy, sw, sh] of stones) {
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(sx + 1, sy + 1, sw - 2, sh - 2);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(sx + 1, sy + 1, sw - 3, 1.5);
+    }
+
+    // Sparse Passersby strolling along the upper snowy lane above the fence & trees
+    for (const rp of s.roadPassersby) {
+      drawPixelCharacter(
+        ctx,
+        rp.archetype,
+        rp.x,
+        rp.y,
+        rp.dirX,
+        rp.waved ? 'wave' : 'walk',
+        rp.walkPhase,
+        t
+      );
+      if (rp.carryingLantern) {
+        const lhx = Math.round(rp.x + (rp.dirX >= 0 ? 7 : -9));
+        const lhy = Math.round(rp.y - 12);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(lhx, lhy, 3, 4);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(lhx + 0.5, lhy + 1, 2, 2.5);
       }
     }
+
+    // Cozy Snow-Capped Wooden Yard Fence along top yard edge (x: 6..110, y: 96..110)
+    ctx.fillStyle = '#3B1E0D';
+    ctx.fillRect(6, 101, 104, 2);
+    ctx.fillRect(6, 106, 104, 2);
+    ctx.fillStyle = '#7C3E18';
+    ctx.fillRect(6, 101, 104, 1);
+    ctx.fillRect(6, 106, 104, 1);
+    for (let fx = 6; fx <= 106; fx += 12) {
+      ctx.fillStyle = '#1E0F0A';
+      ctx.fillRect(fx - 0.5, 95.5, 5, 14.5);
+      ctx.fillStyle = '#6B3E26';
+      ctx.fillRect(fx, 96, 4, 13);
+      ctx.fillStyle = '#A86231';
+      ctx.fillRect(fx + 0.5, 96, 1.5, 13);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(fx - 0.5, 94.5, 5, 2.5);
+    }
+
+    // 3. Detailed Layered Snowy Evergreen Pines in Yard
+    this.drawOutdoorSnowyPine(ctx, 24, 106, 0.95);
+    this.drawOutdoorSnowyPine(ctx, 84, 100, 0.88);
+    this.drawOutdoorSnowyPine(ctx, 130, 210, 0.95);
+    this.drawOutdoorSnowyPine(ctx, 132, 278, 0.85);
+
+    // 4. Vintage Cast-Iron Yard Lantern Post along the snowy path (x: 74, y: 138)
+    const lx = 74;
+    const ly = 138;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
+    ctx.fillRect(lx - 4, ly + 2, 8, 3);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(lx - 2, ly - 1, 4, 4);
+    ctx.fillRect(lx - 1, ly - 22, 2, 22);
+    ctx.fillRect(lx - 3, ly - 24, 6, 3);
+    // Warm glowing lantern housing + snow cap
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(lx - 3.5, ly - 31, 7, 8);
+    const lGlow = Math.sin(t * 7) > -0.2 ? '#FEF08A' : '#FACC15';
+    ctx.fillStyle = lGlow;
+    ctx.fillRect(lx - 2, ly - 29.5, 4, 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(lx - 3.5, ly - 32.5, 7, 2);
+
+    // 5. Cute Snow-Dusted Red Christmas Mailbox beside Porch (x: 118, y: 176)
+    const mbx = 120;
+    const mby = 178;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.25)';
+    ctx.fillRect(mbx - 4, mby + 1, 8, 3);
+    ctx.fillStyle = '#241006';
+    ctx.fillRect(mbx - 1.5, mby - 9, 3, 11);
+    ctx.fillStyle = '#7C3E18';
+    ctx.fillRect(mbx - 1, mby - 9, 2, 10);
+    ctx.fillStyle = '#1E0F0A';
+    ctx.fillRect(mbx - 5.5, mby - 15.5, 11, 7.5);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(mbx - 5, mby - 15, 10, 6.5);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(mbx + 2, mby - 17, 1.5, 4);
+    ctx.fillRect(mbx - 5, mby - 16, 10, 2); // snow cap
+
+    // 6. Fresh Snow Footprints Trail & Restored Old Family Sleigh (Positive Opportunity!)
+    this.drawFamilySleighAndTracks(ctx, t, s);
 
     // Firewood Shelter Rack + Split Oak Logs + Chopping Stump & Hatchet
     const wx = WOODPILE_POS.x;
@@ -491,19 +712,33 @@ export class StardewCabinRenderer {
     // Grand Brick Fireplace centered at x=310..360
     this.drawFireplace(ctx, t, s);
 
-    // Fuse Box on left wall near door (sparks when powerOut!)
+    // Fuse Box on left wall near door (sparks & blinks brightly when powerOut!)
     const fbx = FUSEBOX_POS.x - 6;
-    const fby = 54;
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(fbx, fby, 12, 16);
+    const fby = 52;
+    if (s.powerOut) {
+      const flash = Math.sin(t * 12) > 0;
+      ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
+      ctx.fillRect(fbx - 2, fby - 2, 16, 21);
+    }
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(fbx, fby, 12, 17);
     ctx.fillStyle = '#475569';
-    ctx.fillRect(fbx + 1, fby + 1, 10, 14);
+    ctx.fillRect(fbx + 1, fby + 1, 10, 15);
+    // Breaker switches & glowing status LED
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(fbx + 2, fby + 8, 8, 6);
     ctx.fillStyle = s.powerOut
-      ? Math.sin(t * 16) > 0
-        ? '#EF4444'
-        : '#FEF08A'
+      ? Math.sin(t * 14) > 0
+        ? '#FEF08A'
+        : '#EF4444'
       : '#22C55E';
-    ctx.fillRect(fbx + 4, fby + 4, 4, 3);
+    ctx.fillRect(fbx + 3.5, fby + 3, 5, 3.5);
+    // Tiny sparks on box when powerOut
+    if (s.powerOut && Math.sin(t * 22) > 0.2) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(fbx + 2, fby + 10, 2, 1);
+      ctx.fillRect(fbx + 8, fby + 12, 2, 1);
+    }
 
     // Wall String Lights Garland across upper back wall!
     this.drawWallStringLights(ctx, t, s);
@@ -519,20 +754,174 @@ export class StardewCabinRenderer {
     }
   }
 
-  private drawBookcase(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    ctx.fillStyle = '#4A220B';
-    ctx.fillRect(x, y, 34, 52);
+  private drawOutdoorSnowyPine(
+    ctx: CanvasRenderingContext2D,
+    px: number,
+    py: number,
+    scale = 1
+  ): void {
+    const s = scale;
+    // Soft snow shadow at base
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.fillRect(px - Math.round(12 * s), py + Math.round(18 * s), Math.round(24 * s), Math.round(5 * s));
+
+    // Textured bark trunk with dark outline
+    ctx.fillStyle = '#1E0F0A';
+    ctx.fillRect(px - 3, py + Math.round(10 * s), 6, Math.round(11 * s));
+    ctx.fillStyle = '#5C3521';
+    ctx.fillRect(px - 2, py + Math.round(10 * s), 4, Math.round(10 * s));
     ctx.fillStyle = '#8F5127';
-    ctx.fillRect(x + 2, y + 2, 30, 48);
-    const colors = ['#DC2626', '#FFF8F6', '#16A34A', '#FACC15', '#3B82F6'];
-    for (let row = 0; row < 3; row++) {
-      const sy = y + 14 + row * 15;
-      ctx.fillStyle = '#4A220B';
-      ctx.fillRect(x + 2, sy, 30, 2);
-      for (let k = 0; k < 7; k++) {
-        ctx.fillStyle = colors[(k + row * 2) % colors.length];
-        ctx.fillRect(x + 4 + k * 4, sy - 9 - ((k + row) % 3), 3, 9 + ((k + row) % 3));
+    ctx.fillRect(px - 1, py + Math.round(11 * s), 1.5, Math.round(8 * s));
+
+    // 4 Tapered Scalloped Pine Tiers with Layered Needle Shading + Snow Caps
+    const tiers = [
+      { dy: Math.round(2 * s), hw: Math.round(15 * s), h: Math.round(11 * s) },
+      { dy: Math.round(-7 * s), hw: Math.round(12 * s), h: Math.round(11 * s) },
+      { dy: Math.round(-16 * s), hw: Math.round(9 * s), h: Math.round(10 * s) },
+      { dy: Math.round(-24 * s), hw: Math.round(5.5 * s), h: Math.round(9 * s) },
+    ];
+
+    for (const tr of tiers) {
+      for (let dy = 0; dy < tr.h; dy++) {
+        const w = Math.max(2, Math.round(((dy + 1.5) / tr.h) * tr.hw * 2));
+        const lx = px - Math.floor(w / 2);
+        const yPos = py + tr.dy + dy;
+
+        // Crisp dark evergreen outline
+        ctx.fillStyle = '#062312';
+        ctx.fillRect(lx - 0.5, yPos, w + 1, 1);
+
+        // Deep pine shadow -> mid evergreen -> sunlit needle top
+        ctx.fillStyle = dy >= tr.h - 2 ? '#0F3D22' : dy <= 3 ? '#15803D' : '#166534';
+        ctx.fillRect(lx, yPos, w, 1);
+
+        // Textured pine bough highlights on left/center needles
+        if (dy > 2 && dy < tr.h - 2 && w >= 6) {
+          ctx.fillStyle = '#22C55E';
+          ctx.fillRect(lx + 1, yPos, Math.max(1, Math.floor(w * 0.3)), 1);
+        }
+
+        // Fluffy scalloped snow blankets resting on top slopes of each tier
+        if (dy < 3) {
+          ctx.fillStyle = dy === 0 ? '#FFFFFF' : '#DBEAFE';
+          ctx.fillRect(lx, yPos, w, 1);
+        } else if (dy === 3 && w >= 8) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(lx + 1, yPos, 2, 1);
+          ctx.fillRect(lx + w - 3, yPos, 2, 1);
+        }
       }
+    }
+    // Snow-tipped top spire
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(px - 1, py + Math.round(-25 * s), 2, 2);
+  }
+
+  private drawBookcase(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    // 1. Crisp outer walnut outline + carved cornice crown + stubby feet
+    ctx.fillStyle = '#241006';
+    ctx.fillRect(x - 1, y - 1, 36, 54);
+    // Stubby wooden feet
+    ctx.fillRect(x + 2, y + 52, 5, 2);
+    ctx.fillRect(x + 27, y + 52, 5, 2);
+
+    // Carved cornice header molding
+    ctx.fillStyle = '#8F5127';
+    ctx.fillRect(x, y, 34, 4);
+    ctx.fillStyle = '#B86E34';
+    ctx.fillRect(x + 1, y + 0.5, 32, 1.5);
+    ctx.fillStyle = '#4A220B';
+    ctx.fillRect(x + 1, y + 3.5, 32, 1);
+
+    // Side beveled oak stiles with vertical woodgrain
+    ctx.fillStyle = '#9C5624';
+    ctx.fillRect(x, y + 4, 34, 48);
+    ctx.fillStyle = '#B86E34';
+    ctx.fillRect(x + 1, y + 4, 1.5, 47);
+    ctx.fillRect(x + 31.5, y + 4, 1.5, 47);
+
+    // Recessed interior backing with subtle vertical planks
+    ctx.fillStyle = '#36180B';
+    ctx.fillRect(x + 3, y + 5, 28, 45);
+    for (let px = x + 6; px < x + 30; px += 5) {
+      ctx.fillStyle = '#472110';
+      ctx.fillRect(px, y + 5, 1, 45);
+    }
+
+    // 3 Detailed Shelves with varied books, spine bands, leaning tome & cozy props
+    const spinePalettes = [
+      { body: '#DC2626', light: '#EF4444', band: '#FEF08A' },
+      { body: '#15803D', light: '#22C55E', band: '#FFF8F6' },
+      { body: '#2563EB', light: '#60A5FA', band: '#FACC15' },
+      { body: '#FFF8F6', light: '#FFFFFF', band: '#DC2626' },
+      { body: '#B45309', light: '#F59E0B', band: '#FEF9C3' },
+      { body: '#7C2D12', light: '#EA580C', band: '#FDE68A' },
+    ];
+
+    for (let row = 0; row < 3; row++) {
+      const shelfY = y + 18 + row * 15;
+      // Top shadow inside compartment
+      ctx.fillStyle = '#241006';
+      ctx.fillRect(x + 3, shelfY - 13, 28, 1.5);
+
+      // Draw books + special cozy props on each shelf
+      for (let k = 0; k < 6; k++) {
+        const bx = x + 4 + k * 4.5;
+        // Shelf 1 slot 5: little golden snowglobe/candle prop!
+        if (row === 0 && k === 5) {
+          ctx.fillStyle = '#78350F';
+          ctx.fillRect(bx, shelfY - 3, 4, 3);
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillRect(bx + 0.5, shelfY - 7, 3, 4);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(bx + 1, shelfY - 6, 1, 1);
+          continue;
+        }
+        // Shelf 2 slot 0: tiny winter holly pot!
+        if (row === 1 && k === 0) {
+          ctx.fillStyle = '#9A442E';
+          ctx.fillRect(bx + 0.5, shelfY - 4, 3.5, 4);
+          ctx.fillStyle = '#16A34A';
+          ctx.fillRect(bx, shelfY - 7, 4.5, 3);
+          ctx.fillStyle = '#EF4444';
+          ctx.fillRect(bx + 1.5, shelfY - 6, 1.5, 1.5);
+          continue;
+        }
+        // Shelf 3 slot 4-5: stacked horizontal books + scroll!
+        if (row === 2 && k === 4) {
+          ctx.fillStyle = '#1E0F0A';
+          ctx.fillRect(bx, shelfY - 6, 8, 6);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(bx + 0.5, shelfY - 3, 7, 2.5);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(bx + 1, shelfY - 5.5, 6, 2);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(bx + 2, shelfY - 4.5, 4, 1);
+          break;
+        }
+
+        const pal = spinePalettes[(k + row * 2) % spinePalettes.length];
+        const bh = 8 + ((k + row) % 4);
+        const bw = 3.5;
+
+        // Crisp dark outline + colored spine + highlight edge + gold title band
+        ctx.fillStyle = '#1E0F0A';
+        ctx.fillRect(bx - 0.5, shelfY - bh - 0.5, bw + 1, bh + 0.5);
+        ctx.fillStyle = pal.body;
+        ctx.fillRect(bx, shelfY - bh, bw, bh);
+        ctx.fillStyle = pal.light;
+        ctx.fillRect(bx, shelfY - bh, 1, bh);
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(bx + 0.5, shelfY - bh + 2, bw - 1, 1.5);
+      }
+
+      // Beveled wooden shelf plank
+      ctx.fillStyle = '#241006';
+      ctx.fillRect(x + 2, shelfY + 2, 30, 1);
+      ctx.fillStyle = '#7C3E18';
+      ctx.fillRect(x + 2, shelfY, 30, 2);
+      ctx.fillStyle = '#B86E34';
+      ctx.fillRect(x + 2, shelfY, 30, 1);
     }
   }
 
@@ -546,18 +935,29 @@ export class StardewCabinRenderer {
     snowflakes: Snowflake[],
     decorated: boolean
   ): void {
-    ctx.fillStyle = '#3B1E0D';
+    // Deep beveled timber window frame + exterior snow sill
+    ctx.fillStyle = '#241006';
+    ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+    ctx.fillStyle = '#6B3E26';
     ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+    ctx.fillStyle = '#9C5624';
+    ctx.fillRect(wx - 2, wy - 2, ww + 4, 2);
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(wx, wy, ww, wh);
     ctx.clip();
 
-    ctx.fillStyle = '#0F1B3D';
+    // Moonlit snowy pine skyline visible outside window
+    ctx.fillStyle = '#0D193C';
     ctx.fillRect(wx, wy, ww, wh);
+    ctx.fillStyle = '#1E3A5F';
+    ctx.fillRect(wx + 4, wy + 18, 8, 16);
+    ctx.fillRect(wx + 32, wy + 15, 10, 19);
     ctx.fillStyle = '#CBD5E1';
     ctx.fillRect(wx, wy + wh - 10, ww, 10);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(wx, wy + wh - 10, ww, 2);
 
     for (const f of snowflakes) {
       const fx = wx + ((f.x + wx) % ww);
@@ -565,32 +965,112 @@ export class StardewCabinRenderer {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(Math.round(fx), Math.round(fy), f.size, f.size);
     }
+
+    // Subtle frosty diagonal glass reflection streaks
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+    ctx.fillRect(wx + 4, wy + 4, 2, 10);
+    ctx.fillRect(wx + 7, wy + 4, 1, 6);
     ctx.restore();
 
-    ctx.fillStyle = '#6B3E26';
-    ctx.fillRect(wx + Math.floor(ww / 2) - 1, wy, 2, wh);
-    ctx.fillRect(wx, wy + Math.floor(wh / 2) - 1, ww, 2);
+    // Inner mullions
+    ctx.fillStyle = '#3B1E0D';
+    ctx.fillRect(wx + Math.floor(ww / 2) - 1.5, wy, 3, wh);
+    ctx.fillRect(wx, wy + Math.floor(wh / 2) - 1.5, ww, 3);
+    ctx.fillStyle = '#8F5127';
+    ctx.fillRect(wx + Math.floor(ww / 2) - 0.5, wy, 1, wh);
+    ctx.fillRect(wx, wy + Math.floor(wh / 2) - 0.5, ww, 1);
+
+    // Bottom interior wooden windowsill
+    ctx.fillStyle = '#241006';
+    ctx.fillRect(wx - 5, wy + wh + 2, ww + 10, 4);
+    ctx.fillStyle = '#B86E34';
+    ctx.fillRect(wx - 4, wy + wh + 2, ww + 8, 2);
 
     if (decorated) {
-      // Red & White Checkered Curtains + Wreath
-      for (const cx of [wx - 4, wx + ww - 5]) {
-        for (let cy = wy - 1; cy < wy + wh + 2; cy += 3) {
-          for (let px = 0; px < 9; px += 3) {
-            ctx.fillStyle = ((px / 3 + cy / 3) | 0) % 2 === 0 ? '#DC2626' : '#FFF8F6';
-            ctx.fillRect(cx + px, cy, 3, 3);
+      // 1. Brass Curtain Rod + Golden Finials across top
+      ctx.fillStyle = '#241006';
+      ctx.fillRect(wx - 8, wy - 5.5, ww + 16, 3);
+      ctx.fillStyle = '#B45309';
+      ctx.fillRect(wx - 7, wy - 5, ww + 14, 2);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(wx - 9, wy - 5.5, 2.5, 3);
+      ctx.fillRect(wx + ww + 6.5, wy - 5.5, 2.5, 3);
+
+      // 2. Draped Velvet Crimson Curtains (gathered hourglass shape with gold tie-backs & white trim!)
+      for (const isRight of [false, true]) {
+        const baseOuterX = isRight ? wx + ww + 5 : wx - 5;
+        for (let row = 0; row < wh + 3; row++) {
+          const cy = wy - 3 + row;
+          // Hourglass taper: wide at top & bottom, cinched at tie-back waist (row ~22)
+          const waistDist = Math.abs(row - 23);
+          const curW = row < 7 ? 12 : Math.round(6 + (waistDist / 23) * 5.5);
+          const xStart = isRight ? baseOuterX - curW : baseOuterX;
+
+          // Dark velvet outline
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(xStart - 0.5, cy, curW + 1, 1);
+          // Rich crimson fold base
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(xStart, cy, curW, 1);
+          // Pleated fabric highlight ridges
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(xStart + 1.5, cy, Math.max(1, curW - 3), 1);
+          if (curW >= 8) {
+            ctx.fillStyle = '#F87171';
+            ctx.fillRect(xStart + (isRight ? curW - 3.5 : 2.5), cy, 1.5, 1);
           }
+          // Crisp snowy white lace edge along inner curtain border
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(isRight ? xStart : xStart + curW - 1.5, cy, 1.5, 1);
         }
+
+        // Golden Ribbon Tie-Back Bow at the pinched waist!
+        const tieY = wy + 20;
+        const tieX = isRight ? baseOuterX - 7 : baseOuterX - 0.5;
+        ctx.fillStyle = '#78350F';
+        ctx.fillRect(tieX - 0.5, tieY - 0.5, 8.5, 3);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(tieX, tieY, 7.5, 2);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(tieX + 2, tieY, 3, 1);
       }
+
+      // 3. Scalloped Festive Top Valance Pelmet with White Pom-Pom Fringe
+      ctx.fillStyle = '#241006';
+      ctx.fillRect(wx - 5, wy - 4, ww + 10, 7.5);
+      ctx.fillStyle = '#991B1B';
+      ctx.fillRect(wx - 4, wy - 3.5, ww + 8, 6);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(wx - 3, wy - 3, ww + 6, 4);
+      for (let sx = wx - 4; sx < wx + ww + 3; sx += 5) {
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(sx, wy + 2, 4, 2);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(sx + 1, wy + 3.5, 2, 1.5);
+      }
+
+      // 4. Lush Festive Holly Wreath with Red Ribbon Bow in center glass
       const wcx = wx + Math.floor(ww / 2);
+      const wcy = wy + 12;
+      ctx.fillStyle = '#062312';
+      ctx.fillRect(wcx - 5.5, wcy - 5.5, 11, 11);
       ctx.fillStyle = '#15803D';
-      ctx.fillRect(wcx - 4, wy + 8, 8, 8);
-      ctx.fillStyle = '#0F1B3D';
-      ctx.fillRect(wcx - 2, wy + 10, 4, 4);
+      ctx.fillRect(wcx - 4.5, wcy - 4.5, 9, 9);
+      ctx.fillStyle = '#22C55E';
+      ctx.fillRect(wcx - 3.5, wcy - 4.5, 4, 2);
+      ctx.fillStyle = '#0D193C';
+      ctx.fillRect(wcx - 2, wcy - 2, 4, 4);
+      // Red ribbon bow & holly berries
       ctx.fillStyle = '#EF4444';
-      ctx.fillRect(wcx - 1, wy + 15, 3, 2);
+      ctx.fillRect(wcx - 2, wcy + 3, 4, 2.5);
+      ctx.fillRect(wcx - 3, wcy + 5, 2, 2);
+      ctx.fillRect(wcx + 1, wcy + 5, 2, 2);
+      ctx.fillRect(wcx - 3.5, wcy - 1, 1.5, 1.5);
+      ctx.fillRect(wcx + 2, wcy - 2.5, 1.5, 1.5);
       if (Math.sin(t * 4) > 0) {
         ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(wcx - 3, wy + 9, 1, 1);
+        ctx.fillRect(wcx - 3, wcy - 3, 1, 1);
+        ctx.fillRect(wcx + 2, wcy + 1, 1, 1);
       }
     }
   }
@@ -672,7 +1152,8 @@ export class StardewCabinRenderer {
     t: number,
     s: StardewRenderState
   ): void {
-    const pal = getLightPalette(s.lightTheme);
+    const pal = CHRISTMAS_CYCLE_PALETTE;
+    const cyclePhase = Math.floor(t * 2.2);
     for (let lx = 166; lx < 524; lx += 8) {
       const sag = Math.round(Math.sin(((lx - 166) % 64) / 64 * Math.PI) * 4);
       const ly = 26 + sag;
@@ -688,9 +1169,9 @@ export class StardewCabinRenderer {
         }
         continue;
       }
-      const blink = Math.sin(t * 5 + lx * 0.3) > -0.4;
+      const blink = Math.sin(t * 5 + lx * 0.3) > -0.45;
       if (blink) {
-        ctx.fillStyle = pal[((lx / 8) | 0) % pal.length];
+        ctx.fillStyle = pal[(((lx / 8) | 0) + cyclePhase) % pal.length];
         ctx.fillRect(lx + 2, ly + 2, 3, 3);
       }
     }
@@ -751,64 +1232,134 @@ export class StardewCabinRenderer {
     switch (item.type) {
       case 'rug_red':
       case 'rug_green': {
-        const w = 58;
+        const w = 60;
         const h = 36;
         const rx = x - Math.floor(w / 2);
         const ry = y - Math.floor(h / 2);
-        const main = item.type === 'rug_red' ? '#B91C1C' : '#15803D';
-        const border = item.type === 'rug_red' ? '#FFF8F6' : '#FDE047';
-        const inner = item.type === 'rug_red' ? '#DC2626' : '#16A34A';
-        ctx.fillStyle = main;
+        const isRed = item.type === 'rug_red';
+        const dark = isRed ? '#7F1D1D' : '#0B4622';
+        const main = isRed ? '#B91C1C' : '#15803D';
+        const inner = isRed ? '#DC2626' : '#16A34A';
+        const trim = isRed ? '#FFF8F6' : '#FDE047';
+        const accent = isRed ? '#FACC15' : '#FFF8F6';
+
+        // Subtle shadow border
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.22)';
+        ctx.fillRect(rx - 1, ry + 1, w + 2, h);
+
+        // Woven side tassels
+        for (let ty = ry + 2; ty < ry + h - 2; ty += 3) {
+          ctx.fillStyle = trim;
+          ctx.fillRect(rx - 2.5, ty, 2.5, 1.5);
+          ctx.fillRect(rx + w, ty, 2.5, 1.5);
+        }
+
+        // Outer rug frame + woven inner bands
+        ctx.fillStyle = dark;
         ctx.fillRect(rx, ry, w, h);
-        ctx.fillStyle = border;
+        ctx.fillStyle = main;
+        ctx.fillRect(rx + 1, ry + 1, w - 2, h - 2);
+        ctx.fillStyle = trim;
         ctx.fillRect(rx + 3, ry + 3, w - 6, h - 6);
+        ctx.fillStyle = main;
+        ctx.fillRect(rx + 4.5, ry + 4.5, w - 9, h - 9);
         ctx.fillStyle = inner;
-        ctx.fillRect(rx + 5, ry + 5, w - 10, h - 10);
-        ctx.fillStyle = border;
-        ctx.fillRect(x - 4, y - 2, 8, 4);
+        ctx.fillRect(rx + 6, ry + 6, w - 12, h - 12);
+
+        // Corner floral motifs
+        ctx.fillStyle = accent;
+        ctx.fillRect(rx + 7, ry + 7, 3, 3);
+        ctx.fillRect(rx + w - 10, ry + 7, 3, 3);
+        ctx.fillRect(rx + 7, ry + h - 10, 3, 3);
+        ctx.fillRect(rx + w - 10, ry + h - 10, 3, 3);
+
+        // Center diamond snowflake medallion
+        ctx.fillStyle = trim;
+        ctx.fillRect(x - 6, y - 1, 12, 2);
+        ctx.fillRect(x - 4, y - 3, 8, 6);
+        ctx.fillRect(x - 1, y - 5, 2, 10);
+        ctx.fillStyle = accent;
+        ctx.fillRect(x - 2, y - 2, 4, 4);
         break;
       }
 
       case 'tree': {
-        // Stardew-style Grand Christmas Tree with dark pine outlines & rich shading
+        // Grand Stardew Christmas Tree with quilted skirt, tinsel garland & glowing bulbs
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
-        ctx.fillRect(x - 15, y - 2, 30, 6);
+        ctx.fillRect(x - 16, y - 2, 32, 6);
+        // Quilted crimson & white tree skirt
+        ctx.fillStyle = '#450A0A';
+        ctx.fillRect(x - 13, y - 5, 26, 7);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 12, y - 4, 24, 5);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 11, y - 3, 22, 1.5);
+
+        // Trunk
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 3.5, y - 10.5, 7, 11);
-        ctx.fillStyle = '#5C2E12';
-        ctx.fillRect(x - 3, y - 10, 6, 10);
+        ctx.fillRect(x - 3.5, y - 11.5, 7, 10);
+        ctx.fillStyle = '#6B3E26';
+        ctx.fillRect(x - 3, y - 11, 6, 9);
+        ctx.fillStyle = '#9C5624';
+        ctx.fillRect(x - 1, y - 11, 2, 9);
 
         const tiers = [
-          { dy: -22, hw: 18, h: 14 },
-          { dy: -34, hw: 14, h: 14 },
-          { dy: -45, hw: 10, h: 13 },
-          { dy: -54, hw: 6, h: 11 },
+          { dy: -23, hw: 19, h: 15 },
+          { dy: -35, hw: 15, h: 14 },
+          { dy: -46, hw: 11, h: 13 },
+          { dy: -55, hw: 7, h: 11 },
         ];
         for (const tr of tiers) {
           for (let dy = 0; dy < tr.h; dy++) {
             const w = Math.max(2, Math.round(((dy + 2) / tr.h) * tr.hw * 2));
             const lx = x - Math.floor(w / 2);
-            // Dark pixel outline left/right & bottom edge
-            ctx.fillStyle = '#072714';
+            ctx.fillStyle = '#062312';
             ctx.fillRect(lx - 0.5, y + tr.dy + dy, w + 1, 1);
-            ctx.fillStyle = dy > tr.h - 3 ? '#14532D' : dy < 4 ? '#22C55E' : '#166534';
+            ctx.fillStyle = dy > tr.h - 3 ? '#14532D' : dy < 4 ? '#22C55E' : '#15803D';
             ctx.fillRect(lx, y + tr.dy + dy, w, 1);
+            // Soft branch highlight on left sunlit half
+            if (dy >= 3 && dy < tr.h - 2 && w > 6) {
+              ctx.fillStyle = '#16A34A';
+              ctx.fillRect(lx + 1, y + tr.dy + dy, Math.floor(w * 0.45), 1);
+            }
+          }
+          // Pine needle fringe scallops along bottom of each tier
+          for (let nx = -tr.hw + 2; nx <= tr.hw - 3; nx += 4) {
+            ctx.fillStyle = '#062312';
+            ctx.fillRect(x + nx - 0.5, y + tr.dy + tr.h - 0.5, 2.5, 2);
+            ctx.fillStyle = '#14532D';
+            ctx.fillRect(x + nx, y + tr.dy + tr.h - 1, 1.5, 1.5);
           }
         }
 
-        // Ornaments & Fairy Lights with crisp highlight
-        const pal = getLightPalette(s.lightTheme);
+        // Golden beaded tinsel garland swags
+        if (!s.treeMessed) {
+          const garlandPts = [
+            [-11, -16], [-7, -14], [-3, -13], [1, -13], [5, -14], [9, -16],
+            [-8, -28], [-4, -26], [0, -25], [4, -26], [8, -28],
+            [-5, -39], [-2, -37], [1, -37], [4, -39],
+          ];
+          for (const [gx, gy] of garlandPts) {
+            ctx.fillStyle = '#FACC15';
+            ctx.fillRect(x + gx, y + gy, 2, 1.5);
+          }
+        }
+
+        // Ornaments & Continuous Multi-Color Cycling Christmas Lights
+        const pal = CHRISTMAS_CYCLE_PALETTE;
+        const cyclePhase = Math.floor(t * 2.2);
         const bulbs = [
-          [-9, -15], [7, -14], [-4, -22], [6, -26],
-          [-7, -32], [5, -36], [-2, -43], [3, -48],
+          [-10, -16], [8, -15], [-4, -21], [6, -25],
+          [-8, -32], [5, -36], [-2, -43], [3, -49], [-5, -13], [3, -19],
         ];
         for (let i = 0; i < bulbs.length; i++) {
           const [bx, by] = bulbs[i];
-          const shift = s.treeMessed ? ((i % 2 === 0 ? 3 : -3)) : 0;
+          const shift = s.treeMessed ? (i % 2 === 0 ? 3 : -3) : 0;
           if (!s.powerOut && !s.treeMessed) {
+            const twinkle = Math.sin(t * 5 + i * 1.1) > -0.35;
             ctx.fillStyle = '#072714';
             ctx.fillRect(x + bx - 0.5, y + by - 0.5, 4, 4);
-            ctx.fillStyle = pal[i % pal.length];
+            ctx.fillStyle = twinkle ? pal[(i + cyclePhase) % pal.length] : '#B91C1C';
             ctx.fillRect(x + bx, y + by, 3, 3);
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(x + bx + 0.5, y + by + 0.5, 1, 1);
@@ -825,161 +1376,968 @@ export class StardewCabinRenderer {
           ctx.fillRect(x + 11, y + 1, 3, 3);
         }
 
+        // Detailed Five-Pointed Golden Topper Star
         const starOff = s.treeMessed ? 3 : 0;
         ctx.fillStyle = '#78350F';
-        ctx.fillRect(x - 1.5 + starOff, y - 61.5, 3, 8);
-        ctx.fillRect(x - 4.5 + starOff, y - 58.5, 9, 3);
-        ctx.fillStyle = s.powerOut ? '#CA8A04' : '#FEF08A';
-        ctx.fillRect(x - 1 + starOff, y - 61, 2, 7);
-        ctx.fillRect(x - 4 + starOff, y - 58, 8, 2);
+        ctx.fillRect(x - 1.5 + starOff, y - 62.5, 3, 9);
+        ctx.fillRect(x - 5 + starOff, y - 59.5, 10, 3);
+        ctx.fillStyle = s.powerOut ? '#CA8A04' : '#FACC15';
+        ctx.fillRect(x - 1 + starOff, y - 62, 2, 8);
+        ctx.fillRect(x - 4.5 + starOff, y - 59, 9, 2);
+        if (!s.powerOut) {
+          ctx.fillStyle = '#FEF9C3';
+          ctx.fillRect(x - 1 + starOff, y - 59.5, 2, 2);
+        }
         break;
       }
 
       case 'sofa': {
+        const flip = item.rotation === 1;
+        // Shadow + carved wooden bun legs
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
-        ctx.fillRect(x - 20, y - 2, 40, 5);
+        ctx.fillRect(x - 21, y - 1, 42, 4);
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 21, y - 17, 42, 18);
+        ctx.fillRect(x - 19, y - 3, 4, 4);
+        ctx.fillRect(x + 15, y - 3, 4, 4);
+
+        // Mahogany frame & plush tufted backrest
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 22, y - 19, 44, 18);
         ctx.fillStyle = '#5C2E12';
-        ctx.fillRect(x - 20, y - 16, 40, 16);
-        ctx.fillStyle = '#9A442E';
-        ctx.fillRect(x - 17, y - 14, 34, 11);
+        ctx.fillRect(x - 21, y - 18, 42, 16);
+        ctx.fillStyle = '#8F5127';
+        ctx.fillRect(x - 20, y - 18, 40, 2);
+
+        // Tufted crimson backrest cushions
+        ctx.fillStyle = '#991B1B';
+        ctx.fillRect(x - 18, y - 16, 36, 9);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 17, y - 15, 16, 7);
+        ctx.fillRect(x + 1, y - 15, 16, 7);
+        // Tufted diamond button indents
+        ctx.fillStyle = '#7F1D1D';
+        ctx.fillRect(x - 12, y - 12, 1.5, 1.5);
+        ctx.fillRect(x - 6, y - 12, 1.5, 1.5);
+        ctx.fillRect(x + 5, y - 12, 1.5, 1.5);
+        ctx.fillRect(x + 11, y - 12, 1.5, 1.5);
+
+        // Seat cushions with highlight piping
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(x - 15, y - 11, 14, 7);
-        ctx.fillRect(x + 1, y - 11, 14, 7);
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(x - 14, y - 11, 12, 2);
-        ctx.fillRect(x + 2, y - 11, 12, 2);
-        ctx.fillStyle = '#7C3E18';
-        ctx.fillRect(x - 20, y - 10, 4, 10);
-        ctx.fillRect(x + 16, y - 10, 4, 10);
+        ctx.fillRect(x - 17, y - 8, 16, 5);
+        ctx.fillRect(x + 1, y - 8, 16, 5);
+        ctx.fillStyle = '#F87171';
+        ctx.fillRect(x - 16, y - 8, 14, 1.5);
+        ctx.fillRect(x + 2, y - 8, 14, 1.5);
+
+        // Rolled wooden & velvet armrests
+        ctx.fillStyle = '#4A220B';
+        ctx.fillRect(x - 21, y - 12, 4, 10);
+        ctx.fillRect(x + 17, y - 12, 4, 10);
+        ctx.fillStyle = '#A86231';
+        ctx.fillRect(x - 20, y - 12, 3, 2);
+        ctx.fillRect(x + 17, y - 12, 3, 2);
+
+        // Cozy snowy-white & gold throw pillows + knitted throw blanket on one side
+        const blankX = flip ? x + 9 : x - 16;
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(blankX, y - 11, 7, 9);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(blankX + 1, y - 9, 5, 2);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(blankX + 1, y - 5, 5, 1.5);
+        // Opposite corner festive throw pillow
+        const pilX = flip ? x - 15 : x + 9;
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(pilX, y - 13, 6, 5);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(pilX + 1, y - 12, 4, 3);
         break;
       }
 
       case 'armchair': {
         const flip = item.rotation === 1;
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
-        ctx.fillRect(x - 11, y - 2, 22, 4);
+        ctx.fillRect(x - 11, y - 1, 22, 4);
+        // Wooden legs
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 11, y - 17, 22, 18);
+        ctx.fillRect(x - 9, y - 3, 3, 3.5);
+        ctx.fillRect(x + 6, y - 3, 3, 3.5);
+
+        // Wingback silhouette
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 11.5, y - 18.5, 23, 17);
         ctx.fillStyle = '#5C2E12';
-        ctx.fillRect(x - 10, y - 16, 20, 16);
-        ctx.fillStyle = '#A86231';
-        ctx.fillRect(x - 8, y - 14, 16, 12);
+        ctx.fillRect(x - 10.5, y - 17.5, 21, 15);
+        ctx.fillStyle = '#991B1B';
+        ctx.fillRect(x - 9, y - 16, 18, 11);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 7.5, y - 15, 15, 8);
+        // Rolled arms
+        ctx.fillStyle = '#8F5127';
+        ctx.fillRect(x - 10.5, y - 10, 3, 7);
+        ctx.fillRect(x + 7.5, y - 10, 3, 7);
+        // Seat cushion
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(flip ? x - 7 : x - 5, y - 9, 12, 6);
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(flip ? x - 6 : x - 4, y - 9, 10, 2);
+        ctx.fillRect(flip ? x - 7 : x - 6, y - 8, 13, 5);
+        ctx.fillStyle = '#F87171';
+        ctx.fillRect(flip ? x - 6 : x - 5, y - 8, 11, 1.5);
+        // Cozy knitted white pillow
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(flip ? x - 6 : x + 1, y - 13, 5, 5);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(flip ? x - 5 : x + 2, y - 11, 3, 1.5);
         break;
       }
 
       case 'table': {
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
-        ctx.fillRect(x - 16, y - 1, 32, 4);
+        ctx.fillRect(x - 17, y - 1, 34, 4);
+        // Carved oak table legs
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 17, y - 19, 34, 15);
-        ctx.fillStyle = '#4A220B';
-        ctx.fillRect(x - 14, y - 6, 4, 7);
-        ctx.fillRect(x + 10, y - 6, 4, 7);
-        ctx.fillStyle = '#9C5624';
-        ctx.fillRect(x - 16, y - 18, 32, 13);
+        ctx.fillRect(x - 15.5, y - 7, 4.5, 8);
+        ctx.fillRect(x + 11, y - 7, 4.5, 8);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 14.5, y - 6, 2.5, 6);
+        ctx.fillRect(x + 12, y - 6, 2.5, 6);
+
+        // Tabletop slab + beveled oak rim
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 18, y - 20, 36, 15);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 17, y - 8, 34, 2);
+        ctx.fillStyle = '#A86231';
+        ctx.fillRect(x - 17, y - 19, 34, 11);
+        // Wood plank lines
+        ctx.fillStyle = '#8F5127';
+        ctx.fillRect(x - 17, y - 15, 34, 1);
+        ctx.fillRect(x - 17, y - 11, 34, 1);
+
+        // Snowy white holiday runner + festive crimson stripe borders
         ctx.fillStyle = '#FFF8F6';
-        ctx.fillRect(x - 13, y - 16, 26, 9);
+        ctx.fillRect(x - 14, y - 17, 28, 7);
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(x - 8, y - 16, 3, 9);
-        ctx.fillRect(x + 5, y - 16, 3, 9);
-        ctx.fillStyle = '#B45309';
-        ctx.fillRect(x - 3, y - 14, 6, 4);
+        ctx.fillRect(x - 10, y - 17, 2, 7);
+        ctx.fillRect(x + 8, y - 17, 2, 7);
+
+        // Centerpiece: Golden Candlestick + Dynamic Cookie/Treat Platter + Cocoa Mugs
+        const tblCookies = item.cookiesLeft ?? 6;
+        // Platter on right
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x + 3, y - 16.5, 8, 5.5);
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(x + 3, y - 12, 8, 1);
+        if (tblCookies > 0) {
+          ctx.fillStyle = '#B45309';
+          ctx.fillRect(x + 4, y - 16, 2.5, 2.5);
+          if (tblCookies >= 3) ctx.fillRect(x + 7, y - 16, 2.5, 2.5);
+          if (tblCookies >= 5) {
+            ctx.fillStyle = '#EF4444';
+            ctx.fillRect(x + 5.5, y - 14.5, 2.5, 2);
+          }
+        } else {
+          // Tiny golden crumbs when eaten!
+          ctx.fillStyle = '#D97706';
+          ctx.fillRect(x + 5, y - 14, 1, 1);
+          ctx.fillRect(x + 8, y - 15, 1, 1);
+        }
+        // Cocoa mugs on left
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 10, y - 16, 3, 3);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 9.5, y - 16, 2, 1);
+        ctx.fillRect(x - 7, y - 14, 2.5, 2.5);
+        // Holly sprig & golden glowing candle centerpiece
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 3, y - 14, 6, 2);
         ctx.fillStyle = '#FACC15';
-        ctx.fillRect(x - 1, y - 13, 2, 2);
+        ctx.fillRect(x - 1.5, y - 16, 3, 2);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 1, y - 19.5, 2, 3.5);
+        if (!s.powerOut || Math.sin(t * 9) > -0.8) {
+          const flick = Math.sin(t * 14) > 0 ? 0 : 0.5;
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(x - 1 + flick, y - 21.5, 2, 2);
+        }
         break;
       }
 
       case 'chair': {
         const flip = item.rotation === 1;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
+        ctx.fillRect(x - 6, y - 1, 12, 3);
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 6.5, y - 12.5, 13, 13);
-        ctx.fillStyle = '#4A220B';
-        ctx.fillRect(x - 6, y - 12, 12, 12);
+        ctx.fillRect(x - 6.5, y - 14.5, 13, 15);
+        // Slatted wooden spindle backrest
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 5.5, y - 14, 11, 8);
         ctx.fillStyle = '#A86231';
-        ctx.fillRect(x - 5, y - 11, 10, 6);
+        ctx.fillRect(x - 5.5, y - 14, 11, 2);
+        ctx.fillRect(x - 4, y - 12, 2, 5);
+        ctx.fillRect(x - 1, y - 12, 2, 5);
+        ctx.fillRect(x + 2, y - 12, 2, 5);
+        // Upholstered crimson cushion + legs
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(flip ? x - 5 : x - 4, y - 6, 9, 4);
+        ctx.fillRect(flip ? x - 5.5 : x - 4.5, y - 7, 10, 4);
+        ctx.fillStyle = '#F87171';
+        ctx.fillRect(flip ? x - 4.5 : x - 3.5, y - 7, 8, 1.5);
+        ctx.fillStyle = '#4A220B';
+        ctx.fillRect(x - 5, y - 3, 2.5, 3);
+        ctx.fillRect(x + 2.5, y - 3, 2.5, 3);
         break;
       }
 
       case 'lamp': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.32)';
+        ctx.fillRect(x - 5, y - 1, 10, 3);
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 4.5, y - 2.5, 9, 4);
-        ctx.fillRect(x - 5.5, y - 25.5, 11, 10);
-        ctx.fillStyle = '#4A220B';
-        ctx.fillRect(x - 4, y - 2, 8, 3);
-        ctx.fillRect(x - 1, y - 16, 2, 14);
-        ctx.fillStyle = s.powerOut ? '#CBD5E1' : '#FEF9C3';
-        ctx.fillRect(x - 5, y - 24, 10, 8);
+        ctx.fillRect(x - 5, y - 3, 10, 4);
+        ctx.fillRect(x - 1.5, y - 17, 3, 14);
+        ctx.fillRect(x - 6.5, y - 27.5, 13, 11);
+        // Turned mahogany pedestal + brass collar
+        ctx.fillStyle = '#6B3E26';
+        ctx.fillRect(x - 4, y - 2.5, 8, 2.5);
+        ctx.fillRect(x - 1, y - 17, 2, 14.5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 2, y - 17.5, 4, 2);
+        ctx.fillRect(x - 1, y - 29, 2, 2); // brass finial
+
+        // Pleated warm fabric lampshade with crimson trim & gold fringe
+        ctx.fillStyle = s.powerOut ? '#94A3B8' : '#FEF9C3';
+        ctx.fillRect(x - 5.5, y - 26, 11, 8.5);
+        ctx.fillStyle = s.powerOut ? '#CBD5E1' : '#FDE047';
+        ctx.fillRect(x - 3, y - 25, 1.5, 7);
+        ctx.fillRect(x + 1.5, y - 25, 1.5, 7);
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(x - 5, y - 25, 10, 2);
+        ctx.fillRect(x - 6, y - 27, 12, 2);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 5.5, y - 18, 11, 1.5);
         break;
       }
 
       case 'snowman': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.32)';
+        ctx.fillRect(x - 6, y - 1, 12, 3);
+        // Outlined double-sphere silhouette
         ctx.fillStyle = '#1E293B';
-        ctx.fillRect(x - 6.5, y - 9.5, 13, 10);
-        ctx.fillRect(x - 4.5, y - 17, 9, 8);
-        ctx.fillStyle = '#DBEAFE';
-        ctx.fillRect(x - 6, y - 8, 12, 8);
+        ctx.fillRect(x - 7, y - 10, 14, 10.5);
+        ctx.fillRect(x - 5, y - 18, 10, 8.5);
+        // Snowy shading + crisp white highlight
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(x - 6, y - 9, 12, 9);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(x - 5, y - 9, 10, 8);
-        ctx.fillRect(x - 4, y - 16, 8, 7);
-        ctx.fillStyle = '#DC2626';
-        ctx.fillRect(x - 4, y - 10, 8, 2);
+        ctx.fillRect(x - 5.5, y - 9.5, 10, 8.5);
+        ctx.fillRect(x - 4, y - 17, 8, 7.5);
+        // Coal buttons + Twig arms
         ctx.fillStyle = '#1E293B';
-        ctx.fillRect(x - 4, y - 18, 8, 2);
-        ctx.fillRect(x - 3, y - 22, 6, 4);
+        ctx.fillRect(x - 0.5, y - 6.5, 1.5, 1.5);
+        ctx.fillRect(x - 0.5, y - 4, 1.5, 1.5);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 8, y - 9, 2.5, 1.5);
+        ctx.fillRect(x + 5.5, y - 9, 2.5, 1.5);
+        // Striped red/white scarf + hanging tail
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 4.5, y - 10.5, 9, 2.5);
+        ctx.fillRect(x + 1, y - 8, 2.5, 4);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 2, y - 10.5, 2, 2.5);
+        // Face + carrot nose + top hat with holly berry
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(x - 2.5, y - 15, 1.2, 1.2);
+        ctx.fillRect(x + 1, y - 15, 1.2, 1.2);
         ctx.fillStyle = '#F97316';
-        ctx.fillRect(x, y - 13, 2, 1);
+        ctx.fillRect(x, y - 13.5, 3, 1.5);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 4.5, y - 18.5, 9, 2);
+        ctx.fillRect(x - 3, y - 22.5, 6, 4);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 3, y - 19.5, 6, 1);
+        ctx.fillStyle = '#16A34A';
+        ctx.fillRect(x + 1, y - 21, 2, 2);
         break;
       }
 
       case 'candy_cane': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.32)';
+        ctx.fillRect(x - 5, y - 1, 10, 3);
+        // Little brass/crimson floor stand
         ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 2.5, y - 20.5, 8, 3.5);
-        ctx.fillRect(x - 2.5, y - 18, 5, 18.5);
+        ctx.fillRect(x - 4.5, y - 3, 9, 3.5);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 4, y - 2.5, 8, 2.5);
+        // Outlined tall giant candy cane hook
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 2.5, y - 22.5, 9, 4.5);
+        ctx.fillRect(x - 2.5, y - 20, 5, 18);
+        ctx.fillRect(x + 2, y - 20, 4.5, 5);
+        // White glossy sugar shaft
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(x - 2, y - 18, 4, 18);
-        ctx.fillRect(x - 2, y - 20, 7, 3);
+        ctx.fillRect(x - 2, y - 20, 4, 17.5);
+        ctx.fillRect(x - 2, y - 22, 8, 3.5);
+        ctx.fillRect(x + 2.5, y - 19.5, 3.5, 4);
+        // Peppermint red diagonal stripes
         ctx.fillStyle = '#DC2626';
-        for (let cy = y - 18; cy < y; cy += 5) {
+        for (let cy = y - 19; cy < y - 3; cy += 4.5) {
           ctx.fillRect(x - 2, cy, 4, 2);
         }
-        ctx.fillRect(x + 2, y - 20, 3, 3);
+        ctx.fillRect(x + 0.5, y - 22, 2.5, 3.5);
+        ctx.fillRect(x + 2.5, y - 17.5, 3.5, 2);
+        // Festive green velvet bow at stem neck
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 3.5, y - 14, 7, 2.5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 0.5, y - 14, 1.5, 2.5);
         break;
       }
 
       case 'gift_pile': {
-        ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 12.5, y - 11.5, 25, 12);
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 13, y - 1, 26, 3.5);
         if (s.giftsOpened) {
+          // Open boxes + colorful wrapping tissue & teddy peeking out!
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 13, y - 8, 12, 8.5);
+          ctx.fillRect(x + 1, y - 9, 12, 9.5);
           ctx.fillStyle = '#DC2626';
-          ctx.fillRect(x - 12, y - 6, 10, 6);
+          ctx.fillRect(x - 12, y - 7, 10, 7);
           ctx.fillStyle = '#FFF8F6';
-          ctx.fillRect(x + 2, y - 6, 10, 6);
+          ctx.fillRect(x + 2, y - 8, 10, 8);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(x - 10, y - 10, 6, 3);
+          ctx.fillStyle = '#92400E'; // cute plush peeking out
+          ctx.fillRect(x + 4, y - 12, 5, 4);
           ctx.fillStyle = '#FACC15';
-          ctx.fillRect(x - 14, y - 9, 6, 2);
-          ctx.fillRect(x + 6, y - 9, 6, 2);
+          ctx.fillRect(x - 15, y - 5, 5, 2);
+          ctx.fillRect(x + 10, y - 5, 5, 2);
         } else {
-          ctx.fillStyle = '#DC2626';
-          ctx.fillRect(x - 12, y - 9, 10, 9);
+          // Back tall cream box with crimson ribbon + gold bow
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x, y - 15, 13, 14.5);
           ctx.fillStyle = '#FFF8F6';
-          ctx.fillRect(x - 8, y - 9, 2, 9);
-          ctx.fillStyle = '#FFF8F6';
-          ctx.fillRect(x + 1, y - 11, 11, 11);
+          ctx.fillRect(x + 1, y - 14, 11, 13);
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillRect(x + 1, y - 11.5, 11, 1.5); // lid overhang shadow
           ctx.fillStyle = '#DC2626';
-          ctx.fillRect(x + 6, y - 11, 2, 11);
-          ctx.fillStyle = '#16A34A';
-          ctx.fillRect(x - 4, y - 6, 9, 7);
+          ctx.fillRect(x + 5.5, y - 14, 2, 13);
+          ctx.fillRect(x + 1, y - 9, 11, 2);
           ctx.fillStyle = '#FACC15';
-          ctx.fillRect(x, y - 6, 1, 7);
+          ctx.fillRect(x + 4, y - 16, 5, 2);
+
+          // Left crimson box with white ribbon
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 13, y - 11, 12, 11);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 12, y - 10, 10, 9.5);
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(x - 12, y - 7.5, 10, 1);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 8, y - 10, 2, 9.5);
+          ctx.fillRect(x - 10, y - 12, 6, 2);
+
+          // Front emerald box with golden bow
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 5, y - 7, 10, 7.5);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 4, y - 6, 8, 6);
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(x - 0.5, y - 6, 1.5, 6);
+          ctx.fillRect(x - 2.5, y - 7.5, 5, 1.5);
+        }
+        break;
+      }
+
+      case 'piano': {
+        const flip = item.rotation === 1;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
+        ctx.fillRect(x - 18, y - 1, 36, 4);
+        // Upright Mahogany Piano Body
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 18, y - 26, 36, 25);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 17, y - 25, 34, 23);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 15, y - 23, 30, 10);
+        // Top beveled cornice + holly sprig garland
+        ctx.fillStyle = '#A86231';
+        ctx.fillRect(x - 18, y - 25.5, 36, 2);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 10, y - 23, 20, 2);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 6, y - 23, 2, 2);
+        ctx.fillRect(x + 4, y - 23, 2, 2);
+        // Open cream music sheets + brass candle on top
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 6, y - 21, 12, 6);
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(x - 5, y - 19.5, 4, 1);
+        ctx.fillRect(x + 1, y - 19.5, 4, 1);
+        ctx.fillRect(x - 5, y - 17.5, 4, 1);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(flip ? x - 14 : x + 12, y - 28, 2, 2.5);
+        if (!s.powerOut || Math.sin(t * 10) > -0.7) {
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(flip ? x - 14 : x + 12, y - 30, 2, 2);
+        }
+        // Ivory & ebony keyboard strip
+        ctx.fillStyle = '#1E0F0A';
+        ctx.fillRect(x - 16, y - 14, 32, 5);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 15, y - 13, 30, 3.5);
+        ctx.fillStyle = '#0F172A';
+        for (let kx = x - 13; kx < x + 13; kx += 4) {
+          ctx.fillRect(kx, y - 13, 1.5, 2);
+        }
+        // Brass foot pedals
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 3, y - 3, 1.5, 2);
+        ctx.fillRect(x + 1.5, y - 3, 1.5, 2);
+        // Crimson velvet piano bench in front
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 10, y - 5, 20, 6);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 9, y - 4.5, 18, 2.5);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 8, y - 2, 2, 3);
+        ctx.fillRect(x + 6, y - 2, 2, 3);
+
+        // Bouncing golden music-note beacon when everyone is gathered & ready to play piano!
+        if (s.pianoPlayBeacon) {
+          const bob = Math.round(Math.sin(t * 6) * 2);
+          ctx.fillStyle = '#140507';
+          ctx.fillRect(x - 19, y - 43 + bob, 38, 12);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(x - 18, y - 42 + bob, 36, 10);
+          ctx.font = 'bold 5.5px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillText('PLAY PIANO!', x, y - 34.5 + bob);
+          ctx.textAlign = 'left';
+        }
+        break;
+      }
+
+      case 'clock': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 7, y - 1, 14, 3);
+        // Tall Oak Grandfather Clock Silhouette
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 7, y - 32, 14, 32);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 6, y - 31, 12, 30);
+        ctx.fillStyle = '#8F5127';
+        ctx.fillRect(x - 5, y - 30, 10, 2);
+        // Brass top spire finial + holly trim
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 1, y - 34, 2, 2.5);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 4, y - 31, 8, 1.5);
+        // Circular cream clock face & hands
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 4, y - 27, 8, 7);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 0.5, y - 25.5, 1, 2.5);
+        ctx.fillRect(x - 0.5, y - 23.5, 2.5, 1);
+        // Glass pendulum case with gently swinging golden brass bob
+        ctx.fillStyle = '#1E0F0A';
+        ctx.fillRect(x - 3.5, y - 18, 7, 13);
+        const swing = Math.round(Math.sin(t * 3.1) * 1.5);
+        ctx.fillStyle = '#B45309';
+        ctx.fillRect(x + swing * 0.5, y - 17, 1, 9);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 1.5 + swing, y - 9.5, 3, 3);
+        break;
+      }
+
+      case 'poinsettia': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
+        ctx.fillRect(x - 6, y - 1, 12, 3);
+        // Decorative festive red & gold ceramic pot
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 5.5, y - 8, 11, 8);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 4.5, y - 7, 9, 6);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 5.5, y - 8, 11, 2);
+        // Deep emerald green leaves
+        ctx.fillStyle = '#062312';
+        ctx.fillRect(x - 8, y - 16, 16, 9);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 7, y - 15, 14, 7);
+        // Crimson star-shaped poinsettia blooms
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 6, y - 14, 5, 4);
+        ctx.fillRect(x + 1, y - 14, 5, 4);
+        ctx.fillRect(x - 3, y - 17, 6, 4);
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(x - 4.5, y - 13, 3, 2);
+        ctx.fillRect(x + 1.5, y - 13, 3, 2);
+        ctx.fillRect(x - 1.5, y - 16, 3, 2);
+        // Golden yellow center florets
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 3.5, y - 12.5, 1.5, 1.5);
+        ctx.fillRect(x + 2, y - 12.5, 1.5, 1.5);
+        ctx.fillRect(x - 0.5, y - 15, 1.5, 1.5);
+        break;
+      }
+
+      case 'cocoa_cart': {
+        const flip = item.rotation === 1;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 13, y - 1, 26, 3.5);
+        // Wooden sideboard cart frame + brass wheels
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 13.5, y - 17, 27, 15.5);
+        ctx.fillRect(x - 12, y - 3, 4, 4);
+        ctx.fillRect(x + 8, y - 3, 4, 4);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 12.5, y - 16, 25, 13.5);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 10, y - 10, 20, 6);
+        // Lower shelf mugs & marshmallow jar
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 8, y - 9, 4, 4);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 2, y - 8, 3, 3);
+        ctx.fillRect(x + 3, y - 8, 3, 3);
+        // Red & white checkered counter cloth
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 12.5, y - 16, 25, 3);
+        ctx.fillStyle = '#DC2626';
+        for (let cx = x - 11; cx < x + 11; cx += 4) {
+          ctx.fillRect(cx, y - 16, 2, 3);
+        }
+        // Copper hot cocoa kettle / samovar with gentle steam
+        const kx = flip ? x + 3 : x - 9;
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(kx - 0.5, y - 23.5, 8, 8);
+        ctx.fillStyle = '#B45309';
+        ctx.fillRect(kx, y - 23, 7, 7);
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(kx + 1, y - 22, 2, 5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(kx + 2, y - 24.5, 3, 1.5);
+        // Rising steam pixels
+        const st = Math.floor(t * 4) % 3;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.fillRect(kx + 2, y - 26 - st, 1.5, 1.5);
+        ctx.fillRect(kx + 4, y - 27 - ((st + 1) % 3), 1.5, 1.5);
+        // Tray of festive mugs on other side
+        const mx = flip ? x - 9 : x + 2;
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(mx, y - 19, 3, 3);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(mx + 4, y - 19, 3, 3);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(mx + 0.5, y - 19.5, 2, 1);
+        break;
+      }
+
+      case 'nutcracker': {
+        const flip = item.rotation === 1;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.34)';
+        ctx.fillRect(x - 5, y - 1, 10, 3);
+        // Pedestal base
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 5.5, y - 3.5, 11, 4);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 5, y - 3, 10, 2.5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 5, y - 3, 10, 1);
+        // Silhouette
+        ctx.fillStyle = '#1E0F0A';
+        ctx.fillRect(x - 4.5, y - 24.5, 9, 21.5);
+        // Boots & white trousers
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 3.5, y - 7, 3, 4);
+        ctx.fillRect(x + 0.5, y - 7, 3, 4);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 3.5, y - 10, 7, 3);
+        // Crimson soldier coat + gold belt & buttons + epaulets
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 4, y - 16, 8, 6);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 4.5, y - 16, 2, 2);
+        ctx.fillRect(x + 2.5, y - 16, 2, 2);
+        ctx.fillRect(x - 4, y - 11.5, 8, 1.5);
+        ctx.fillRect(x - 0.5, y - 15, 1, 3);
+        // Face & snowy beard
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillRect(x - 3, y - 20, 6, 4);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x - 3, y - 18, 6, 3);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(flip ? x - 2 : x - 1.5, y - 19.5, 1, 1);
+        ctx.fillRect(flip ? x + 0.5 : x + 1, y - 19.5, 1, 1);
+        // Tall black & gold shako hat
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 3.5, y - 24, 7, 4.5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 1, y - 23.5, 2, 2);
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(x - 0.5, y - 25.5, 1.5, 2);
+        break;
+      }
+
+      case 'gingerbread': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 11, y - 1, 22, 3.5);
+        // Cozy oak side table with snowy doily runner
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 11, y - 10, 22, 9.5);
+        ctx.fillStyle = '#6B3E26';
+        ctx.fillRect(x - 10, y - 9, 20, 5);
+        ctx.fillStyle = '#4A220B';
+        ctx.fillRect(x - 9, y - 4, 3, 4.5);
+        ctx.fillRect(x + 6, y - 4, 3, 4.5);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 9, y - 9, 18, 2.5);
+
+        // Frosted Gingerbread House perched on table
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 8, y - 22, 16, 13);
+        ctx.fillStyle = '#B45309';
+        ctx.fillRect(x - 7, y - 18, 14, 9);
+        // Icing snow-frosted pitched roof
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x - 8.5, y - 20, 17, 3);
+        ctx.fillRect(x - 6, y - 22.5, 12, 3);
+        ctx.fillRect(x - 3, y - 24.5, 6, 2.5);
+        // Gumdrops & glowing sugar window & door
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 6, y - 19.5, 2, 2);
+        ctx.fillRect(x + 4, y - 19.5, 2, 2);
+        ctx.fillStyle = '#22C55E';
+        ctx.fillRect(x - 1, y - 22, 2, 2);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(x - 5, y - 15, 3, 3);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x + 1, y - 15, 4, 6);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x + 1, y - 15.5, 4, 1);
+        break;
+      }
+
+      case 'cookie_table': {
+        const count = item.cookiesLeft ?? 8;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+        ctx.fillRect(x - 16, y - 1, 32, 4);
+        // Oak legs
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 14, y - 7, 4, 8);
+        ctx.fillRect(x + 10, y - 7, 4, 8);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 13, y - 6, 2, 6);
+        ctx.fillRect(x + 11, y - 6, 2, 6);
+
+        // Table surface + festive scalloped lace tablecloth
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 17, y - 18, 34, 13);
+        ctx.fillStyle = '#991B1B';
+        ctx.fillRect(x - 16, y - 17, 32, 11);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 15, y - 16, 30, 8);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 14, y - 15, 28, 6);
+
+        // Large snowy porcelain cookie tray in center
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(x - 10, y - 17.5, 20, 8.5);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x - 9, y - 17, 18, 7.5);
+
+        // Render up to 8 individual festive Christmas cookies (eaten down gradually by guests!)
+        const cookieCoords = [
+          [-7, -16], [-3, -16], [1, -16], [5, -16],
+          [-7, -13], [-3, -13], [1, -13], [5, -13],
+        ];
+        for (let ci = 0; ci < count && ci < cookieCoords.length; ci++) {
+          const [cx, cy] = cookieCoords[ci];
+          ctx.fillStyle = '#92400E';
+          ctx.fillRect(x + cx - 0.5, y + cy - 0.5, 3.5, 3);
+          ctx.fillStyle = ci % 2 === 0 ? '#D97706' : '#B45309';
+          ctx.fillRect(x + cx, y + cy, 2.5, 2);
+          ctx.fillStyle = ci % 3 === 0 ? '#EF4444' : ci % 3 === 1 ? '#22C55E' : '#FFF8F6';
+          ctx.fillRect(x + cx + 0.5, y + cy + 0.5, 1.5, 1);
+        }
+        if (count === 0) {
+          // Tiny crumbs & sparkle to remind player they can refill!
+          ctx.fillStyle = '#D97706';
+          ctx.fillRect(x - 4, y - 14, 1.5, 1.5);
+          ctx.fillRect(x + 2, y - 13, 1.5, 1.5);
+          ctx.fillRect(x + 5, y - 15, 1, 1);
+        }
+
+        // Two little glasses of warm milk at sides
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(x - 14, y - 16, 3, 4);
+        ctx.fillRect(x + 11, y - 16, 3, 4);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x - 13.5, y - 15.5, 2, 3);
+        ctx.fillRect(x + 11.5, y - 15.5, 2, 3);
+        break;
+      }
+
+      case 'punch_table': {
+        const slices = item.cookiesLeft ?? 6;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 14, y - 1, 28, 3.5);
+        // Mahogany sideboard legs
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 12, y - 6, 3.5, 7);
+        ctx.fillRect(x + 8.5, y - 6, 3.5, 7);
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 14.5, y - 17, 29, 12);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 13.5, y - 16, 27, 10);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 12, y - 15, 24, 6);
+
+        // Crystal cranberry punch bowl + gold ladle on left
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(x - 11, y - 19, 10, 6);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.fillRect(x - 10, y - 18.5, 8, 5);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 9.5, y - 17.5, 7, 3);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 4, y - 21, 1.5, 3.5);
+
+        // Holiday Yule Log / Cake slices platter on right
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(x + 1, y - 16, 10, 6);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x + 1.5, y - 15.5, 9, 5);
+        for (let si = 0; si < Math.min(slices, 5); si++) {
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(x + 2 + si * 1.8, y - 15, 1.5, 3.5);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x + 2 + si * 1.8, y - 15.5, 1.5, 1);
+        }
+        break;
+      }
+
+      case 'bookshelf_xmas': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+        ctx.fillRect(x - 15, y - 1, 30, 4);
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 15, y - 34, 30, 34);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 14, y - 33, 28, 32);
+        // Pine garland draped on top cornice
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 15, y - 35, 30, 3);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 10, y - 34, 2, 2);
+        ctx.fillRect(x, y - 34, 2, 2);
+        ctx.fillRect(x + 8, y - 34, 2, 2);
+        // 3 dark shelf niches filled with colorful holiday books
+        const bookCols = ['#DC2626', '#16A34A', '#2563EB', '#FACC15', '#FFF8F6', '#B45309'];
+        for (let row = 0; row < 3; row++) {
+          const sy = y - 28 + row * 9;
+          ctx.fillStyle = '#2A1208';
+          ctx.fillRect(x - 12, sy, 24, 7);
+          for (let b = 0; b < 5; b++) {
+            const bh = 5 + ((b + row) % 2);
+            ctx.fillStyle = bookCols[(b + row * 2) % bookCols.length];
+            ctx.fillRect(x - 11 + b * 4.5, sy + 7 - bh, 3.5, bh);
+          }
+        }
+        break;
+      }
+
+      case 'hearth_bench': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+        ctx.fillRect(x - 17, y - 1, 34, 4);
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 17, y - 13, 34, 12);
+        ctx.fillStyle = '#5C2E12';
+        ctx.fillRect(x - 16, y - 11, 32, 8);
+        ctx.fillStyle = '#991B1B';
+        ctx.fillRect(x - 15, y - 12, 30, 6);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 14, y - 12, 28, 3);
+        // Rolled bolsters & patterned blanket
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 15, y - 14, 4, 4);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(x + 11, y - 14, 4, 4);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 4, y - 12, 8, 6);
+        // Turned oak legs
+        ctx.fillStyle = '#4A220B';
+        ctx.fillRect(x - 14, y - 3, 3, 4);
+        ctx.fillRect(x + 11, y - 3, 3, 4);
+        break;
+      }
+
+      case 'dinner_roast': {
+        const slices = item.cookiesLeft ?? 6;
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
+        ctx.fillRect(x - 19, y - 1, 38, 4.5);
+        // Carved oak legs
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 16, y - 8, 4, 9);
+        ctx.fillRect(x + 12, y - 8, 4, 9);
+        // Rich banquet tabletop + snowy festive runner
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 20, y - 19, 40, 14);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 19, y - 18, 38, 12);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 17, y - 17, 34, 8);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 17, y - 14, 34, 2);
+        // Golden Holiday Roast Platter in center
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(x - 7, y - 19, 14, 7);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x - 6, y - 18.5, 12, 6);
+        if (slices > 0) {
+          ctx.fillStyle = '#B45309';
+          ctx.fillRect(x - 4.5, y - 20, 9, 5);
+          ctx.fillStyle = '#D97706';
+          ctx.fillRect(x - 3, y - 21, 6, 3.5);
+          ctx.fillStyle = '#16A34A';
+          ctx.fillRect(x - 5.5, y - 17, 2, 1.5);
+          ctx.fillRect(x + 3.5, y - 17, 2, 1.5);
+        }
+        // Flickering brass candlesticks flanking the roast
+        const flame = Math.sin(t * 11) > 0 ? '#FEF08A' : '#FACC15';
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 14, y - 21, 2, 4);
+        ctx.fillRect(x + 12, y - 21, 2, 4);
+        ctx.fillStyle = flame;
+        ctx.fillRect(x - 14, y - 23, 2, 2);
+        ctx.fillRect(x + 12, y - 23, 2, 2);
+        break;
+      }
+
+      case 'record_player': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.35)';
+        ctx.fillRect(x - 10, y - 1, 20, 3.5);
+        // Mahogany cabinet stand
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 10, y - 17, 20, 16);
+        ctx.fillStyle = '#6B3E26';
+        ctx.fillRect(x - 9, y - 16, 18, 13);
+        ctx.fillStyle = '#4A220B';
+        ctx.fillRect(x - 7, y - 10, 14, 5);
+        // Spinning vinyl record
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 6, y - 18, 9, 3);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 2.5 + (Math.floor(t * 4) % 2), y - 18, 2, 1.5);
+        // Shining Brass Gramophone Horn
+        ctx.fillStyle = '#B45309';
+        ctx.fillRect(x + 2, y - 22, 3, 5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x + 1, y - 27, 7, 6);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(x + 2, y - 26, 4, 3);
+        // Floating animated musical note
+        if (Math.sin(t * 4) > 0.1) {
+          const ny = Math.round(Math.sin(t * 5) * 1.5);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(x + 5, y - 32 + ny, 2, 3);
+          ctx.fillRect(x + 6, y - 33 + ny, 2, 1.5);
+        }
+        break;
+      }
+
+      case 'train_set': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
+        ctx.fillRect(x - 16, y - 1, 32, 4);
+        // Snowy evergreen diorama board & oval rail track
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 16, y - 16, 32, 16);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(x - 14, y - 14, 28, 12);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 12, y - 13, 24, 10);
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fillRect(x - 9, y - 10.5, 18, 5);
+        // Tiny Christmas pine in center of track
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 2, y - 12, 4, 5);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 0.5, y - 13, 1, 1);
+        // Chugging red locomotive orbiting the track!
+        const ang = t * 2.2;
+        const tx = Math.round(x + Math.cos(ang) * 10);
+        const ty = Math.round(y - 8 + Math.sin(ang) * 4);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(tx - 3, ty - 3, 6, 4);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(tx - 2.5, ty - 2.5, 5, 3);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(tx + 1, ty - 4, 1.5, 1.5);
+        break;
+      }
+
+      case 'cat_bed': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.28)';
+        ctx.fillRect(x - 9, y - 1, 18, 3);
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 9, y - 9, 18, 9);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(x - 8, y - 8, 16, 7);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(x - 6, y - 6.5, 12, 4.5);
+        ctx.fillStyle = '#FECACA';
+        ctx.fillRect(x - 4, y - 5.5, 8, 2.5);
+        // Little golden ball of yarn beside cushion
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x + 6, y - 5, 3.5, 3.5);
+        break;
+      }
+
+      case 'snowglobe_stand': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.34)';
+        ctx.fillRect(x - 7, y - 1, 14, 3);
+        // Carved mahogany pedestal
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 6, y - 12, 12, 12);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 5, y - 11, 10, 10);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(x - 4, y - 12, 8, 2);
+        // Glowing glass snowglobe orb with mini cabin & swirling snow
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(x - 6, y - 24, 12, 12);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.fillRect(x - 5, y - 23, 10, 10);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 2, y - 19, 4, 4);
+        ctx.fillStyle = '#FFFFFF';
+        const f1 = Math.floor(t * 4) % 4;
+        ctx.fillRect(x - 3, y - 22 + f1, 1.5, 1.5);
+        ctx.fillRect(x + 2, y - 19 - (f1 % 3), 1.5, 1.5);
+        break;
+      }
+
+      case 'wreath_stand': {
+        ctx.fillStyle = 'rgba(18, 8, 5, 0.34)';
+        ctx.fillRect(x - 12, y - 1, 24, 3.5);
+        // Twin wooden arch posts
+        ctx.fillStyle = '#241006';
+        ctx.fillRect(x - 11, y - 26, 4, 26);
+        ctx.fillRect(x + 7, y - 26, 4, 26);
+        ctx.fillStyle = '#7C3E18';
+        ctx.fillRect(x - 10, y - 25, 2, 24);
+        ctx.fillRect(x + 8, y - 25, 2, 24);
+        // Evergreen garland arch & twinkling lights
+        ctx.fillStyle = '#062312';
+        ctx.fillRect(x - 12, y - 30, 24, 7);
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(x - 11, y - 29, 22, 5);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(x - 2, y - 29, 4, 3.5);
+        if (!s.powerOut) {
+          const pal = CHRISTMAS_CYCLE_PALETTE;
+          const cyc = Math.floor(t * 2.4);
+          ctx.fillStyle = pal[cyc % pal.length];
+          ctx.fillRect(x - 8, y - 27, 2, 2);
+          ctx.fillStyle = pal[(cyc + 2) % pal.length];
+          ctx.fillRect(x + 6, y - 27, 2, 2);
         }
         break;
       }
@@ -1013,10 +2371,16 @@ export class StardewCabinRenderer {
     ctx.fillRect(cx - 1, cy - 17 - bob, 2, 2);
   }
 
-  private drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState, t: number): void {
+  private drawPlayer(
+    ctx: CanvasRenderingContext2D,
+    p: PlayerState,
+    t: number,
+    poseOverride?: CharacterPose
+  ): void {
     const moving = Math.hypot(p.vx, p.vy) > 4;
     const pose =
-      p.carrying.kind !== 'none' ? 'carry_crate' : moving ? 'walk' : 'idle';
+      poseOverride ||
+      (p.carrying.kind !== 'none' ? 'carry_crate' : moving ? 'walk' : 'idle');
     drawPixelCharacter(
       ctx,
       'player_host',
@@ -1096,6 +2460,15 @@ export class StardewCabinRenderer {
     lctx.arc(120, 152, 95, 0, Math.PI * 2);
     lctx.fill();
 
+    // Yard cast-iron lantern post cutout (74, 111)
+    const yg = lctx.createRadialGradient(74, 111, 4, 74, 111, 46);
+    yg.addColorStop(0, 'rgba(0,0,0,0.88)');
+    yg.addColorStop(1, 'rgba(0,0,0,0)');
+    lctx.fillStyle = yg;
+    lctx.beginPath();
+    lctx.arc(74, 111, 46, 0, Math.PI * 2);
+    lctx.fill();
+
     // Fireplace warm pool
     if (s.fireplaceLit) {
       const fr = 120 + (s.warmth / 100) * 90;
@@ -1105,6 +2478,18 @@ export class StardewCabinRenderer {
       lctx.fillStyle = fg;
       lctx.beginPath();
       lctx.arc(335, 118, fr, 0, Math.PI * 2);
+      lctx.fill();
+    }
+
+    // Fuse Box cuts darkness completely when power is out so player spots it immediately
+    if (s.powerOut) {
+      const fbCut = lctx.createRadialGradient(164, 60, 10, 164, 60, 62);
+      fbCut.addColorStop(0, 'rgba(0,0,0,1)');
+      fbCut.addColorStop(0.55, 'rgba(0,0,0,0.85)');
+      fbCut.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = fbCut;
+      lctx.beginPath();
+      lctx.arc(164, 60, 62, 0, Math.PI * 2);
       lctx.fill();
     }
 
@@ -1131,6 +2516,29 @@ export class StardewCabinRenderer {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
+    // Bright pulsing beacon halo around Fuse Box during Power Outage
+    if (s.powerOut) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+      const rad = 42 + pulse * 18;
+      const fbHalo = ctx.createRadialGradient(164, 60, 3, 164, 60, rad);
+      fbHalo.addColorStop(0, `rgba(254, 240, 138, ${0.42 + pulse * 0.36})`);
+      fbHalo.addColorStop(0.45, `rgba(239, 68, 68, ${0.22 + pulse * 0.24})`);
+      fbHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fbHalo;
+      ctx.beginPath();
+      ctx.arc(164, 60, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Yard lantern warm golden pool
+    const ylGlow = ctx.createRadialGradient(74, 111, 3, 74, 111, 28);
+    ylGlow.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
+    ylGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ylGlow;
+    ctx.beginPath();
+    ctx.arc(74, 111, 28, 0, Math.PI * 2);
+    ctx.fill();
+
     if (s.fireplaceLit) {
       const flicker = 1 + Math.sin(t * 10) * 0.05;
       const rad = 115 * flicker;
@@ -1145,11 +2553,16 @@ export class StardewCabinRenderer {
     }
 
     if (!s.powerOut) {
-      const pal = getLightPalette(s.lightTheme);
+      const cycle = Math.floor(t * 2.2) % 3;
+      const glowCol =
+        cycle === 0
+          ? 'rgba(253, 224, 71, 0.17)'
+          : cycle === 1
+          ? 'rgba(248, 113, 113, 0.15)'
+          : 'rgba(74, 222, 128, 0.15)';
       for (const item of s.furniture) {
         if (!item.placed) continue;
         if (item.type === 'tree' && !s.treeMessed) {
-          const glowCol = pal[0] === '#BAE6FD' ? 'rgba(147, 197, 253, 0.16)' : 'rgba(253, 224, 71, 0.16)';
           const tg = ctx.createRadialGradient(item.x, item.y - 30, 6, item.x, item.y - 30, 65);
           tg.addColorStop(0, glowCol);
           tg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1157,13 +2570,22 @@ export class StardewCabinRenderer {
           ctx.beginPath();
           ctx.arc(item.x, item.y - 30, 65, 0, Math.PI * 2);
           ctx.fill();
-        } else if (item.type === 'lamp') {
-          const lg = ctx.createRadialGradient(item.x, item.y - 20, 4, item.x, item.y - 20, 46);
-          lg.addColorStop(0, 'rgba(254, 240, 138, 0.22)');
+        } else if (item.type === 'lamp' || item.type === 'snowglobe_stand') {
+          const lg = ctx.createRadialGradient(item.x, item.y - 20, 4, item.x, item.y - 20, 48);
+          lg.addColorStop(0, item.type === 'snowglobe_stand' ? 'rgba(186, 230, 253, 0.2)' : 'rgba(254, 240, 138, 0.24)');
           lg.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = lg;
           ctx.beginPath();
-          ctx.arc(item.x, item.y - 20, 46, 0, Math.PI * 2);
+          ctx.arc(item.x, item.y - 20, 48, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (item.type === 'table' || item.type === 'piano' || item.type === 'dinner_roast') {
+          const cy = item.type === 'piano' ? item.y - 28 : item.y - 20;
+          const cg = ctx.createRadialGradient(item.x, cy, 2, item.x, cy, 26);
+          cg.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
+          cg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(item.x, cy, 26, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1214,6 +2636,68 @@ export class StardewCabinRenderer {
       ctx.fillStyle = '#EF4444';
       ctx.fillRect(bx + 6, by + 2, 2, 5);
       ctx.fillRect(bx + 6, by + 8, 2, 2);
+    } else if (g.bubble === 'cookie') {
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(bx + 4, by + 3, 6, 5);
+      ctx.fillStyle = '#D97706';
+      ctx.fillRect(bx + 4.5, by + 3.5, 5, 4);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(bx + 6, by + 4.5, 2, 1.5);
+    } else if (g.bubble === 'snow') {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(bx + 6, by + 2, 2, 7);
+      ctx.fillRect(bx + 3.5, by + 4.5, 7, 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx + 6, by + 4.5, 2, 2);
+    } else if (g.bubble === 'music') {
+      ctx.fillStyle = '#B45309';
+      ctx.fillRect(bx + 5, by + 3, 4, 1.5);
+      ctx.fillRect(bx + 5, by + 3, 1.5, 5);
+      ctx.fillRect(bx + 8, by + 3, 1.5, 4.5);
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(bx + 4, by + 6.5, 2.5, 2);
+      ctx.fillRect(bx + 7, by + 6, 2.5, 2);
+    } else if (g.bubble === 'toy') {
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(bx + 4, by + 4, 6, 4);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(bx + 5, by + 2.5, 4, 2);
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(bx + 4.5, by + 7.5, 1.5, 1.5);
+      ctx.fillRect(bx + 8, by + 7.5, 1.5, 1.5);
+    } else if (g.bubble === 'album') {
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(bx + 3.5, by + 2.5, 7, 6);
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillRect(bx + 4.5, by + 3.5, 5, 4);
+      ctx.fillStyle = '#B45309';
+      ctx.fillRect(bx + 5.5, by + 4.5, 3, 2);
+    } else if (g.bubble === 'sleigh') {
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(bx + 3.5, by + 4, 7, 3);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(bx + 3, by + 7, 8, 1.5);
+    } else if (g.bubble === 'camera') {
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(bx + 3.5, by + 3.5, 7, 5);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(bx + 5.5, by + 4.5, 3, 3);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(bx + 8.5, by + 4, 1.5, 1);
+    }
+  }
+
+  private drawSnowballs(ctx: CanvasRenderingContext2D, balls: SnowballParticle[]): void {
+    for (const b of balls) {
+      const bx = Math.round(b.x);
+      const by = Math.round(b.y);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
+      ctx.fillRect(bx - 1.5, by, 3, 1.5);
+      const sy = Math.round(b.y - b.z);
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(bx - 2, sy - 2, 4, 4);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx - 1.5, sy - 1.5, 3, 3);
     }
   }
 
@@ -1274,5 +2758,310 @@ export class StardewCabinRenderer {
     ctx.fillStyle = '#450A0A';
     ctx.fillText('CLICK SPACE!', px, py + 8);
     ctx.textAlign = 'left';
+  }
+
+  private drawFuseBoxBeacon(ctx: CanvasRenderingContext2D, t: number): void {
+    const cx = FUSEBOX_POS.x;
+    const flash = Math.sin(t * 12) > 0;
+    const bob = Math.round(Math.sin(t * 7) * 2);
+
+    // Crisp flashing border around the Fuse Box itself (un-dimmed)
+    ctx.strokeStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 8.5, 49.5, 17, 22);
+
+    // Electric spark crosshairs blinking around box
+    if (Math.sin(t * 18) > -0.2) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(cx - 11, 56, 2, 1.5);
+      ctx.fillRect(cx + 9, 61, 2, 1.5);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(cx - 10, 64, 1.5, 1.5);
+      ctx.fillRect(cx + 9, 53, 1.5, 1.5);
+    }
+
+    // Floating bright "FIX POWER!" arrow pill above Fuse Box
+    const py = 30 + bob;
+    ctx.fillStyle = '#140507';
+    ctx.fillRect(cx - 18, py - 1, 36, 12);
+    ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.fillRect(cx - 17, py, 34, 10);
+    // Downward pointer triangle
+    ctx.fillStyle = '#140507';
+    ctx.fillRect(cx - 2.5, py + 11, 5, 2);
+    ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.fillRect(cx - 1.5, py + 10, 3, 2);
+
+    ctx.font = 'bold 5.5px "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = flash ? '#450A0A' : '#FFFFFF';
+    ctx.fillText('FUSE!', cx, py + 7.5);
+    ctx.textAlign = 'left';
+  }
+
+  private drawSnowmanProps(
+    ctx: CanvasRenderingContext2D,
+    props: SnowmanPropPickup[],
+    t: number
+  ): void {
+    for (const p of props) {
+      if (p.collected) continue;
+      const px = Math.round(p.x);
+      const py = Math.round(p.y);
+      const bob = Math.sin(t * 5 + px) > 0 ? -1 : 0;
+
+      // Soft snowy highlight ring
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.fillRect(px - 6, py - 3, 12, 5);
+
+      if (p.kind === 'hat') {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(px - 5, py - 3 + bob, 10, 2);
+        ctx.fillRect(px - 3, py - 7 + bob, 6, 4);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(px - 3, py - 4 + bob, 6, 1);
+      } else if (p.kind === 'nose') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(px - 4, py - 4 + bob, 8, 2.5);
+        ctx.fillRect(px + 2, py - 2 + bob, 2, 2.5);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(px - 3, py - 4 + bob, 2, 2.5);
+        ctx.fillRect(px + 1, py - 4 + bob, 2, 2.5);
+      } else {
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(px - 5, py - 3 + bob, 10, 2.5);
+        ctx.fillRect(px + 2, py - 1 + bob, 2.5, 4);
+        ctx.fillStyle = '#FFF8F6';
+        ctx.fillRect(px - 2, py - 3 + bob, 2, 2.5);
+      }
+
+      if (Math.sin(t * 7 + px) > 0.2) {
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(px - 1, py - 9 + bob, 2, 2);
+      }
+    }
+  }
+
+  private drawCustomSnowman(
+    ctx: CanvasRenderingContext2D,
+    cm: CustomSnowmanState,
+    t: number
+  ): void {
+    const sx = Math.round(cm.x);
+    const sy = Math.round(cm.y);
+
+    if (!cm.built) {
+      // Growing rolling snowball!
+      const prog = Math.max(0, Math.min(100, cm.rollProgress));
+      const r = 3.5 + (prog / 100) * 6;
+      const d = Math.round(r * 2);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.25)';
+      ctx.fillRect(sx - Math.round(r), sy - 1, d, 3);
+
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(sx - Math.round(r) - 1, sy - d, d + 2, d + 1);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(sx - Math.round(r), sy - d + 1, d, d - 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(sx - Math.round(r), sy - d + 1, Math.max(3, d - 2), Math.max(3, d - 3));
+
+      // Gentle indicator above snowball
+      const bob = Math.round(Math.sin(t * 5) * 1.5);
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(sx - 12, sy - d - 10 + bob, 24, 7);
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(sx - 11, sy - d - 9 + bob, 22, 5);
+      ctx.fillStyle = '#0284C7';
+      ctx.fillRect(sx - 10, sy - d - 8 + bob, Math.round((prog / 100) * 20), 3);
+      return;
+    }
+
+    // Built Custom Snowman with personalized Hat, Nose & Scarf!
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.25)';
+    ctx.fillRect(sx - 8, sy + 1, 16, 3);
+
+    // Outline & 3-tier plump body
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(sx - 7, sy - 9, 14, 10);
+    ctx.fillRect(sx - 6, sy - 15, 12, 7);
+    ctx.fillRect(sx - 4.5, sy - 22, 9, 7.5);
+
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(sx - 6, sy - 8, 12, 8.5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(sx - 5.5, sy - 8, 10.5, 8);
+    ctx.fillRect(sx - 5, sy - 14.5, 10, 6.5);
+    ctx.fillRect(sx - 4, sy - 21.5, 8, 7);
+
+    // Coal buttons & Twig arms
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(sx - 0.5, sy - 6.5, 1.5, 1.5);
+    ctx.fillRect(sx - 0.5, sy - 3.5, 1.5, 1.5);
+    ctx.fillStyle = '#5C2E12';
+    ctx.fillRect(sx - 9, sy - 12, 3.5, 1.5);
+    ctx.fillRect(sx + 5.5, sy - 12, 3.5, 1.5);
+
+    // Coal eyes & smile
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(sx - 2, sy - 19.5, 1, 1);
+    ctx.fillRect(sx + 1, sy - 19.5, 1, 1);
+
+    // Scarf (classic or extra-long trailing scarf!)
+    if (cm.scarf === 'classic') {
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 4.5, sy - 15, 9, 2);
+      ctx.fillRect(sx + 1.5, sy - 13, 2, 4);
+      ctx.fillStyle = '#FFF8F6';
+      ctx.fillRect(sx - 2, sy - 15, 2, 2);
+    } else if (cm.scarf === 'extra_long') {
+      const flutter = Math.round(Math.sin(t * 5) * 1);
+      ctx.fillStyle = '#140507';
+      ctx.fillRect(sx - 5, sy - 15.5, 10, 3);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 4.5, sy - 15, 9, 2.5);
+      // Super long flowing tail draped out onto the snow!
+      ctx.fillRect(sx + 2, sy - 13, 3, 11);
+      ctx.fillRect(sx + 4, sy - 4 + flutter * 0.5, 6, 2.5);
+      ctx.fillRect(sx + 9, sy - 3 + flutter, 4, 2);
+      ctx.fillStyle = '#16A34A';
+      ctx.fillRect(sx - 2.5, sy - 15, 2, 2.5);
+      ctx.fillRect(sx + 2, sy - 9, 3, 2);
+      ctx.fillRect(sx + 6, sy - 4 + flutter * 0.5, 2, 2.5);
+      ctx.fillStyle = '#FFF8F6';
+      ctx.fillRect(sx + 2, sy - 12, 3, 1.5);
+      ctx.fillRect(sx + 12, sy - 3 + flutter, 1.5, 2);
+    }
+
+    // Nose (Carrot or Candy Cane!)
+    if (cm.nose === 'candy_cane') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(sx, sy - 18, 4.5, 2);
+      ctx.fillRect(sx + 3, sy - 16, 1.5, 2);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx + 1, sy - 18, 1.5, 2);
+      ctx.fillRect(sx + 3.5, sy - 17, 1, 2);
+    } else {
+      ctx.fillStyle = '#F97316';
+      ctx.fillRect(sx, sy - 17.5, 3.5, 1.5);
+    }
+
+    // Hat (Tilted Top Hat or Cozy Beanie!)
+    if (cm.hat === 'tilted_tophat') {
+      // Jaunty tilted top hat!
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(sx - 4, sy - 23, 9, 2);
+      ctx.fillRect(sx - 2, sy - 27, 6, 4.5);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 2, sy - 24, 6, 1.5);
+      ctx.fillStyle = '#16A34A';
+      ctx.fillRect(sx + 2.5, sy - 25.5, 2, 2);
+    } else if (cm.hat === 'cozy_beanie') {
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 4.5, sy - 24, 9, 3);
+      ctx.fillStyle = '#FFF8F6';
+      ctx.fillRect(sx - 5, sy - 22, 9.5, 1.5);
+      ctx.fillRect(sx - 2, sy - 26, 3, 2);
+    }
+  }
+
+  private drawFamilySleighAndTracks(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    s: StardewRenderState
+  ): void {
+    const sx = SLEIGH_POS.x;
+    const sy = SLEIGH_POS.y;
+
+    if (s.snowTracksActive && !s.sleighDiscovered) {
+      // Curving glowing footprint trail across snow toward the buried family sleigh!
+      const tracks: Array<[number, number]> = [
+        [104, 166], [92, 178], [80, 194], [68, 212], [58, 232], [46, 252], [36, 268],
+      ];
+      for (let i = 0; i < tracks.length; i++) {
+        const [fx, fy] = tracks[i];
+        const pulse = Math.sin(t * 5 - i * 0.7) > 0;
+        ctx.fillStyle = pulse ? '#93C5FD' : '#64748B';
+        ctx.fillRect(fx, fy, 2.5, 1.5);
+        ctx.fillRect(fx + 3, fy + 3, 2.5, 1.5);
+      }
+
+      // Snow-covered bump peeking out with golden sleigh runner tip!
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(sx - 14, sy - 6, 28, 10);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(sx - 12, sy - 8, 24, 9);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(sx + 10, sy - 2, 5, 2);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 4, sy - 6, 6, 3);
+      if (Math.sin(t * 6) > 0) {
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(sx - 1, sy - 12, 2.5, 2.5);
+      }
+      return;
+    }
+
+    if (s.sleighDiscovered) {
+      // Restored Vintage Red & Gold Family Sleigh!
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.3)';
+      ctx.fillRect(sx - 16, sy + 2, 32, 4);
+      // Curved golden runners
+      ctx.fillStyle = '#B45309';
+      ctx.fillRect(sx - 15, sy + 1, 30, 2);
+      ctx.fillRect(sx + 12, sy - 3, 3, 5);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(sx - 15, sy, 29, 1.5);
+      ctx.fillRect(sx - 10, sy - 3, 2, 3);
+      ctx.fillRect(sx + 6, sy - 3, 2, 3);
+      // Crimson painted sleigh body
+      ctx.fillStyle = '#1E0F0A';
+      ctx.fillRect(sx - 14, sy - 12, 26, 11);
+      ctx.fillStyle = '#991B1B';
+      ctx.fillRect(sx - 13, sy - 11, 24, 9);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(sx - 12, sy - 10, 21, 7);
+      // Gold trim & cozy checkered blanket + holly
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(sx - 13, sy - 11, 24, 1.5);
+      ctx.fillStyle = '#FFF8F6';
+      ctx.fillRect(sx - 8, sy - 9, 9, 4);
+      ctx.fillStyle = '#15803D';
+      ctx.fillRect(sx + 4, sy - 8, 5, 3);
+    }
+  }
+
+  private applyPostcardFilter(
+    ctx: CanvasRenderingContext2D,
+    filter: PostcardFilter
+  ): void {
+    ctx.save();
+    if (filter === 'warm_memory') {
+      ctx.fillStyle = 'rgba(255, 208, 140, 0.14)';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    } else if (filter === 'vintage_sepia') {
+      ctx.fillStyle = 'rgba(160, 110, 62, 0.25)';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    } else if (filter === 'golden_film') {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.12)';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    } else if (filter === 'crisp_night') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    }
+
+    // Subtle nostalgic vignette around canvas borders
+    const vg = ctx.createRadialGradient(
+      CANVAS_W / 2,
+      CANVAS_H / 2,
+      CANVAS_W * 0.3,
+      CANVAS_W / 2,
+      CANVAS_H / 2,
+      CANVAS_W * 0.65
+    );
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, filter === 'vintage_sepia' ? 'rgba(42, 20, 8, 0.36)' : 'rgba(18, 5, 7, 0.28)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.restore();
   }
 }

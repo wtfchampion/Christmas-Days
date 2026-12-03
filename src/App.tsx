@@ -2,29 +2,70 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BookOpen,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
   Flame,
   Gift,
   ListChecks,
+  LogOut,
+  Maximize2,
+  Monitor,
   Music,
   Package,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  SlidersHorizontal,
+  Snowflake,
   Sparkles,
   Trees,
   Volume2,
   VolumeX,
+  X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
+import { motion, MotionConfig } from 'motion/react';
+import { FuseBoxModal } from './components/FuseBoxModal';
 import { ItemPixelIcon } from './components/ItemPixelIcon';
+import { PianoModal } from './components/PianoModal';
+import { audioEngine, MusicTrackId } from './game/audio';
 import { ChristmasGameEngine } from './game/ChristmasGameEngine';
 import { CANVAS_H, CANVAS_W } from './game/stardewCabinRenderer';
-import { HudSnapshot, LightColorTheme, PlacedFurniture } from './game/types';
+import {
+  HudSnapshot,
+  PlacedFurniture,
+  PostcardFilter,
+  SnowmanHat,
+  SnowmanNose,
+  SnowmanScarf,
+} from './game/types';
+
+type DisplayMode = 'borderless' | 'fullscreen' | 'windowed';
+
+interface DesktopBridge {
+  isDesktop?: boolean;
+  getDisplayMode?: () => Promise<DisplayMode>;
+  setDisplayMode?: (mode: DisplayMode) => Promise<DisplayMode>;
+  quitApp?: () => Promise<void>;
+}
+
+declare global {
+  interface Window {
+    desktopBridge?: DesktopBridge;
+  }
+}
 
 const INITIAL_HUD: HudSnapshot = {
   state: 'SPLASH',
@@ -38,9 +79,30 @@ const INITIAL_HUD: HudSnapshot = {
   treeMessed: false,
   brokenLight: false,
   activeEvent: 'none',
+  positiveOpportunity: 'none',
+  sleighDiscovered: false,
+  albumChallenge: null,
+  albumCompleted: false,
+  albumMatched: false,
+  albumModalOpen: false,
+  customSnowman: {
+    x: 68,
+    y: 216,
+    rollProgress: 0,
+    built: false,
+    hat: 'none',
+    nose: 'carrot',
+    scarf: 'classic',
+    unlockedHats: ['none'],
+    unlockedNoses: ['carrot'],
+    unlockedScarfs: ['none', 'classic'],
+  },
+  snowmanModalOpen: false,
+  postcardFilter: 'warm_memory',
+  postcardCaption: 'Warm Wishes from Our Cozy Cabin!',
   secretCrateFound: false,
-  cratesOutside: 5,
-  totalCrates: 5,
+  cratesOutside: 7,
+  totalCrates: 7,
   unpackedDockItems: [],
   placedCount: 2,
   selectedUid: null,
@@ -53,7 +115,7 @@ const INITIAL_HUD: HudSnapshot = {
     furnitureMoved: false,
     treePlaced: false,
     stockingsHung: false,
-    lightsChosen: false,
+    lightsChosen: true,
     windowsDecorated: false,
     fireplaceLit: false,
     giftsUnderTree: false,
@@ -63,17 +125,14 @@ const INITIAL_HUD: HudSnapshot = {
   guestsArrived: 0,
   totalGuests: 6,
   giftsOpened: false,
+  hasPianoPlaced: false,
+  pianoModalOpen: false,
+  pianoCompleted: false,
   score: 0,
   muted: false,
   musicOn: true,
+  fusePuzzleOpen: false,
 };
-
-const LIGHT_SWATCHES: Array<{ id: LightColorTheme; label: string; dot: string }> = [
-  { id: 'warm_gold', label: 'Gold', dot: '#FACC15' },
-  { id: 'red_white', label: 'Red & White', dot: '#EF4444' },
-  { id: 'rainbow', label: 'Festive', dot: '#22C55E' },
-  { id: 'ice_blue', label: 'Ice Blue', dot: '#60A5FA' },
-];
 
 const CREATOR_LINKS = {
   telegram: 'https://t.me/Champ_Studio',
@@ -95,6 +154,31 @@ export default function App() {
   const [gameLogoSrc, setGameLogoSrc] = useState<string>('./game-logo.png');
   const [tasksOpen, setTasksOpen] = useState<boolean>(true);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [capturedPostcardUrl, setCapturedPostcardUrl] = useState<string | null>(null);
+
+  // Settings state (Borderless by default!)
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [musicVolume, setMusicVolume] = useState<number>(() =>
+    Math.round(audioEngine.getMusicVolume() * 100)
+  );
+  const [sfxVolume, setSfxVolume] = useState<number>(() =>
+    Math.round(audioEngine.getSfxVolume() * 100)
+  );
+  const [trackMode, setTrackMode] = useState<MusicTrackId>(() =>
+    audioEngine.getTrackMode()
+  );
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(() => {
+    try {
+      const saved = localStorage.getItem('cd_display_mode');
+      if (saved === 'borderless' || saved === 'fullscreen' || saved === 'windowed') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'borderless';
+  });
+  const isDesktop = Boolean(window.desktopBridge?.isDesktop);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -105,11 +189,92 @@ export default function App() {
     engineRef.current = engine;
     engine.startLoop();
 
+    // Ensure Web Audio unlocks & double-loads cleanly on first pointer/key gesture anywhere
+    const handleFirstGesture = () => {
+      audioEngine.unlock();
+      audioEngine.startMusic(false);
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+
+    // Sync initial desktop display mode (defaults to borderless)
+    if (window.desktopBridge?.setDisplayMode) {
+      void window.desktopBridge.setDisplayMode(displayMode).catch(() => {});
+    }
+
     return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
       engine.destroy();
       engineRef.current = null;
     };
   }, []);
+
+  const handleDisplayModeChange = async (nextMode: DisplayMode) => {
+    setDisplayMode(nextMode);
+    try {
+      localStorage.setItem('cd_display_mode', nextMode);
+    } catch {
+      // ignore
+    }
+    if (window.desktopBridge?.setDisplayMode) {
+      try {
+        await window.desktopBridge.setDisplayMode(nextMode);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (nextMode === 'fullscreen') {
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+    } else if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const handleMusicVolumeChange = (val: number) => {
+    setMusicVolume(val);
+    audioEngine.unlock();
+    audioEngine.setMusicVolume(val / 100);
+  };
+
+  const handleSfxVolumeChange = (val: number) => {
+    setSfxVolume(val);
+    audioEngine.unlock();
+    audioEngine.setSfxVolume(val / 100);
+    audioEngine.playPickup();
+  };
+
+  const handleTrackChange = (id: MusicTrackId) => {
+    setTrackMode(id);
+    audioEngine.unlock();
+    audioEngine.setTrackMode(id);
+  };
+
+  useEffect(() => {
+    if (hud.state === 'PLAYING' || hud.state === 'TITLE_MENU') {
+      setCapturedPostcardUrl(null);
+    }
+  }, [hud.state]);
+
+  const handleSnapPostcard = () => {
+    const url = engineRef.current?.snapPostcardPhoto();
+    if (url) {
+      setCapturedPostcardUrl(url);
+    }
+  };
+
+  const handleDownloadPostcard = () => {
+    if (!capturedPostcardUrl) return;
+    const link = document.createElement('a');
+    link.href = capturedPostcardUrl;
+    link.download = 'Christmas-Days-Postcard.png';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
 
   const handleStudioLogoError = () => {
     if (studioLogoSrc !== './assets/aistudio/logo_white_transparent_1024x1024_b626ecd1.png') {
@@ -188,17 +353,18 @@ export default function App() {
       done: hud.checklist.windowsDecorated,
     },
     {
-      id: 'lights',
-      title: 'Pick Light Color',
+      id: 'snowman',
+      title: 'Custom Snowman (Bonus)',
       detail:
-        'Click any colored swatch beside "Lights" in the top bar (Gold, Red & White, Festive, or Ice Blue) to customize the cabin string lights and tree glow.',
-      done: hud.checklist.lightsChosen,
+        'Roll the snowball in the snowy yard by walking against it or pressing Space, then pick up scattered hats, candy-cane nose & extra-long scarf to style your snowman!',
+      done: hud.customSnowman.built,
     },
   ];
 
   const doneCount = tasks.filter((t) => t.done).length;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative w-screen h-screen bg-[#120507] flex items-center justify-center overflow-hidden select-none">
       {/* High-Resolution 1120x630 Pixel-Art Canvas */}
       <div className="relative w-full h-full flex items-center justify-center bg-[#120507]">
@@ -210,39 +376,96 @@ export default function App() {
         />
       </div>
 
-      {/* 1. CHAMP STUDIO SPLASH SCREEN (logo.png) */}
+      {/* 1. ANIMATED MOTION CHAMP STUDIO SPLASH SCREEN (logo.png) */}
       {hud.state === 'SPLASH' && (
         <div
           onClick={() => engineRef.current?.skipSplash()}
-          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140507] cursor-pointer px-6"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140507] cursor-pointer px-6 overflow-hidden"
         >
           <div className="absolute inset-4 border-2 border-[#991B1B]/60 pointer-events-none" />
-          <div className="absolute top-4 left-4 right-4 h-2 candy-trim opacity-80 pointer-events-none" />
-          <div className="absolute bottom-4 left-4 right-4 h-2 candy-trim opacity-80 pointer-events-none" />
 
-          <div className="flex flex-col items-center text-center gap-6 max-w-md">
-            <div className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center p-4 pixel-panel bg-[#24090C]">
-              <img
-                src={studioLogoSrc}
-                onError={handleStudioLogoError}
-                alt="Champ Studio Logo"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain drop-shadow-[0_4px_0_rgba(127,29,29,0.9)]"
-              />
-            </div>
+          <motion.div
+            initial={{ scaleX: 0, opacity: 0 }}
+            animate={{ scaleX: 1, opacity: 0.9 }}
+            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute top-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
+          />
+          <motion.div
+            initial={{ scaleX: 0, opacity: 0 }}
+            animate={{ scaleX: 1, opacity: 0.9 }}
+            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute bottom-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
+          />
+
+          <div className="relative flex flex-col items-center text-center gap-6 max-w-md">
+            {/* Soft Crimson Ambient Glow Pulse Behind Studio Logo */}
+            <motion.div
+              aria-hidden="true"
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: [0.25, 0.6, 0.35], scale: [0.85, 1.12, 0.95] }}
+              transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -top-6 w-56 h-56 rounded-full bg-[#DC2626]/30 blur-2xl pointer-events-none"
+            />
+
+            {/* Animated Studio Logo Box with Float + Shimmer Sweep */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.52, y: 28, rotate: -5 }}
+              animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
+              transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <motion.div
+                animate={{ y: [0, -6, 0] }}
+                transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut', delay: 0.6 }}
+                className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center p-4 pixel-panel bg-[#24090C] overflow-hidden"
+              >
+                <motion.img
+                  src={studioLogoSrc}
+                  onError={handleStudioLogoError}
+                  alt="Champ Studio Logo"
+                  referrerPolicy="no-referrer"
+                  initial={{ scale: 0.85, opacity: 0 }}
+                  animate={{ scale: [0.95, 1.03, 1], opacity: 1 }}
+                  transition={{ duration: 0.8, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                  className="w-full h-full object-contain drop-shadow-[0_4px_0_rgba(127,29,29,0.9)]"
+                />
+                {/* Diagonal Light Gleam Sweep */}
+                <motion.div
+                  aria-hidden="true"
+                  initial={{ x: '-140%', opacity: 0 }}
+                  animate={{ x: '160%', opacity: [0, 0.45, 0] }}
+                  transition={{ duration: 1.1, delay: 0.55, ease: 'easeInOut' }}
+                  className="absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-white/40 to-transparent -skew-x-12 pointer-events-none"
+                />
+              </motion.div>
+            </motion.div>
 
             <div className="space-y-2">
-              <h1 className="font-display-pixel text-xl sm:text-2xl tracking-wider text-[#FFF8F6]">
+              <motion.h1
+                initial={{ opacity: 0, y: 14, letterSpacing: '0.3em' }}
+                animate={{ opacity: 1, y: 0, letterSpacing: '0.1em' }}
+                transition={{ duration: 0.55, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
+                className="font-display-pixel text-xl sm:text-2xl text-[#FFF8F6]"
+              >
                 CHAMP STUDIO
-              </h1>
-              <p className="font-ui-pixel text-sm text-[#FCA5A5] tracking-wide">
+              </motion.h1>
+              <motion.p
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                className="font-ui-pixel text-sm text-[#FCA5A5] tracking-wide"
+              >
                 A Christmas Game by wtfchampion
-              </p>
+              </motion.p>
             </div>
 
-            <span className="font-ui-pixel text-xs text-[#FFF8F6]/60 mt-4">
+            <motion.span
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0.35, 0.85, 0.35] }}
+              transition={{ duration: 1.6, repeat: Infinity, delay: 0.9 }}
+              className="font-ui-pixel text-xs text-[#FFF8F6]/70 mt-4"
+            >
               Click or press Space to continue
-            </span>
+            </motion.span>
           </div>
         </div>
       )}
@@ -291,6 +514,14 @@ export default function App() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="pixel-btn-white h-10 px-3 flex items-center gap-2 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>Settings</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => engineRef.current?.toggleMusic()}
                 className="pixel-btn-white h-10 px-3 flex items-center gap-2 text-xs font-bold whitespace-nowrap cursor-pointer"
               >
@@ -305,6 +536,17 @@ export default function App() {
               >
                 {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
+              {isDesktop && (
+                <button
+                  type="button"
+                  onClick={() => void window.desktopBridge?.quitApp?.()}
+                  aria-label="Exit Game"
+                  title="Exit Game"
+                  className="pixel-btn-red h-10 w-10 flex items-center justify-center cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -317,7 +559,7 @@ export default function App() {
               className="w-full max-w-[430px] sm:max-w-[490px] h-auto object-contain mb-3 drop-shadow-[0_8px_14px_rgba(0,0,0,0.85)]"
             />
 
-            <div className="pixel-panel px-6 py-4 max-w-lg w-full">
+            <div className="pixel-panel px-6 py-4 max-w-xl w-full">
               <p className="font-ui-pixel text-xs sm:text-sm text-[#FEE2E2] mb-4 leading-relaxed">
                 Fetch crates &amp; firewood from the snowy yard, design your cozy cabin Sims-style, and celebrate around the Christmas tree with your guests!
               </p>
@@ -377,43 +619,47 @@ export default function App() {
                   {hud.fireplaceLit ? 'Fire Lit' : 'Fire Cold'}
                 </span>
               </div>
-
-              <span className="text-[#DC2626]" aria-hidden="true">|</span>
-
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-[#FCA5A5] hidden sm:inline">Lights:</span>
-                {LIGHT_SWATCHES.map((sw) => (
-                  <button
-                    key={sw.id}
-                    type="button"
-                    title={sw.label}
-                    onClick={() => engineRef.current?.setLightTheme(sw.id)}
-                    className={`w-5 h-5 border-2 cursor-pointer transition-transform ${
-                      hud.lightTheme === sw.id
-                        ? 'border-[#FFF8F6] scale-110'
-                        : 'border-[#450A0A] opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: sw.dot }}
-                  />
-                ))}
-              </div>
             </div>
 
-            {/* Center: Active Random Event Alert */}
-            {hud.activeEvent !== 'none' && (
-              <div className="pixel-panel px-3 py-1.5 bg-[#7F1D1D] border-[#FEF08A] flex items-center gap-2 text-xs font-bold text-[#FEF08A]">
-                {hud.powerOut ? (
-                  <Zap className="w-4 h-4 text-[#EF4444]" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 text-[#FB923C]" />
+            {/* Center: Active Random Event & Positive Opportunity Prompts */}
+            <div className="flex flex-col items-center gap-1.5">
+              {hud.activeEvent !== 'none' && (
+                <div className="pixel-panel px-3 py-1.5 bg-[#7F1D1D] border-[#FEF08A] flex items-center gap-2 text-xs font-bold text-[#FEF08A]">
+                  {hud.powerOut ? (
+                    <Zap className="w-4 h-4 text-[#EF4444]" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-[#FB923C]" />
+                  )}
+                  <span>
+                    {hud.powerOut && 'Power Out! Fix the Fuse Box by the door!'}
+                    {hud.treeMessed && 'Sneaky Cat messed up the Tree! Click Tree to fix!'}
+                    {hud.brokenLight && 'A string light broke! Fix the right wall strand!'}
+                  </span>
+                </div>
+              )}
+
+              {hud.positiveOpportunity === 'snow_tracks_sleigh' && !hud.sleighDiscovered && (
+                <div className="pixel-panel px-3 py-1.5 bg-[#064E3B] border-[#FDE047] flex items-center gap-2 text-xs font-bold text-[#FEF08A]">
+                  <Snowflake className="w-4 h-4 text-[#93C5FD] shrink-0" />
+                  <span>Fresh Snow Tracks in the yard! Follow them to the Old Family Sleigh!</span>
+                </div>
+              )}
+
+              {hud.positiveOpportunity === 'grandma_album' &&
+                hud.albumChallenge &&
+                !hud.albumCompleted && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.openAlbumModal()}
+                    className="pointer-events-auto pixel-btn-white px-3 py-1.5 flex items-center gap-2 text-xs font-bold cursor-pointer border-[#F59E0B] whitespace-nowrap"
+                  >
+                    <BookOpen className="w-4 h-4 text-[#B45309] shrink-0" />
+                    <span>
+                      Grandma&apos;s Photo Album{hud.albumMatched ? ' · Ready!' : ''}
+                    </span>
+                  </button>
                 )}
-                <span>
-                  {hud.powerOut && 'Power Out! Fix the Fuse Box by the door!'}
-                  {hud.treeMessed && 'Sneaky Cat messed up the Tree! Click Tree to fix!'}
-                  {hud.brokenLight && 'A string light broke! Fix the right wall strand!'}
-                </span>
-              </div>
-            )}
+            </div>
 
             {/* Right: Invite Party CTA & Audio/Pause */}
             <div className="flex items-center gap-2 pointer-events-auto shrink-0">
@@ -489,9 +735,9 @@ export default function App() {
             {/* Bottom-Right Corner: Compact Tasks Menu + Single-Line Inventory Panel */}
             <div className="pointer-events-auto flex items-end gap-2">
               {/* Compact Tasks Menu (Bottom-Right) */}
-              <div className="pixel-panel w-52 overflow-hidden">
+              <div className="pixel-panel w-[232px] overflow-hidden">
                 {tasksOpen && (
-                  <div className="p-1.5 space-y-1 max-h-[146px] overflow-y-auto bg-[#1D0709]/95 border-b border-[#991B1B]">
+                  <div className="p-1.5 space-y-1 max-h-[164px] overflow-y-auto bg-[#1D0709]/95 border-b border-[#991B1B]">
                     {tasks.map((task) => {
                       const isExpanded = expandedTaskId === task.id;
                       return (
@@ -677,6 +923,218 @@ export default function App() {
         </div>
       )}
 
+      {/* 4a. POST-GATHERING CELEBRATION & PIANO CONCERT OVERLAY */}
+      {hud.state === 'CELEBRATION' && (
+        <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="pixel-panel px-4 py-2 flex items-center gap-2.5 bg-[#1C0709]/92">
+              <Sparkles className="w-4 h-4 text-[#FEF08A] shrink-0" />
+              <span className="font-ui-pixel text-xs font-bold text-[#FFF8F6]">
+                {hud.hasPianoPlaced
+                  ? hud.pianoCompleted
+                    ? 'Wonderful Christmas Carol! Play again or open Postcard Camera!'
+                    : 'Everyone Gathered! Walk to / click the Piano to play a Christmas Carol!'
+                  : 'Everyone Gathered! Ready for your Christmas Postcard Camera!'}
+              </span>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-2">
+              {hud.hasPianoPlaced && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.sitAtPianoAndOpen()}
+                  className="pixel-btn-white h-9 px-3.5 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+                >
+                  <Music className="w-4 h-4 text-[#B45309]" />
+                  <span>{hud.pianoCompleted ? 'Play Piano Again' : 'Sit at Piano'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => engineRef.current?.enterPostcardMode()}
+                className="pixel-btn-red h-9 px-4 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Open Postcard Camera</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMusic()}
+                aria-label="Toggle Music"
+                className="pixel-btn-white h-9 w-9 flex items-center justify-center cursor-pointer"
+              >
+                <Music className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMute()}
+                aria-label="Toggle Mute"
+                className="pixel-btn-white h-9 w-9 flex items-center justify-center cursor-pointer"
+              >
+                {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-end justify-between gap-3">
+            {hud.nearbyPrompt ? (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.triggerInteract()}
+                className="pointer-events-auto pixel-btn-red px-4 py-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+              >
+                {hud.nearbyPrompt}
+              </button>
+            ) : (
+              <div />
+            )}
+            <div className="pixel-panel px-3 py-1.5 text-[11px] font-bold text-[#FEE2E2] bg-[#1C0709]/90">
+              WASD / Click Move · Space Interact · Play Piano or Snap Postcard!
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4b. POSTCARD CAMERA VIEWFINDER OVERLAY */}
+      {hud.state === 'POSTCARD' && (
+        <div className="absolute inset-0 z-25 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+          {/* Retro Camera Corner Guides */}
+          <div className="pointer-events-none fixed inset-5 sm:inset-7">
+            <div className="absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 border-[#FEF08A]/90" />
+            <div className="absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 border-[#FEF08A]/90" />
+            <div className="absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 border-[#FEF08A]/90" />
+            <div className="absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 border-[#FEF08A]/90" />
+          </div>
+
+          {/* Top Camera Bar */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="pixel-panel px-3.5 py-2 flex items-center gap-2.5 bg-[#1C0709]/92">
+              <Camera className="w-4 h-4 text-[#FEF08A] shrink-0" />
+              <span className="font-ui-pixel text-xs font-bold text-[#FFF8F6]">
+                CHRISTMAS POSTCARD CAMERA · WASD / Arrows to Frame Shot
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => engineRef.current?.resetPostcardCamera()}
+              className="pointer-events-auto pixel-btn-white h-9 px-3 text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              Reset Framing
+            </button>
+          </div>
+
+          {/* Bottom Camera Controls */}
+          <div className="pointer-events-auto mx-auto w-full max-w-4xl pixel-panel p-3 sm:p-4 bg-[#1C0709]/95 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Photo Filter Selector */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-[#FCA5A5] mr-1">Filter:</span>
+                {(
+                  [
+                    { id: 'warm_memory', label: 'Warm Memory' },
+                    { id: 'vintage_sepia', label: 'Vintage Sepia' },
+                    { id: 'golden_film', label: 'Golden Film' },
+                    { id: 'crisp_night', label: 'Crisp Night' },
+                  ] as Array<{ id: PostcardFilter; label: string }>
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => engineRef.current?.setPostcardFilter(f.id)}
+                    className={`px-2.5 py-1 text-[11px] font-bold border-2 cursor-pointer whitespace-nowrap ${
+                      hud.postcardFilter === f.id
+                        ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6]'
+                        : 'bg-[#2B090C] border-[#991B1B] text-[#FEE2E2] hover:bg-[#450A0A]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Pan & Zoom Controls */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Pan Left"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(-16, 0, 0)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pan Up"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(0, -14, 0)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pan Down"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(0, 14, 0)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pan Right"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(16, 0, 0)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom In"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(0, 0, 0.06)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer ml-1"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom Out"
+                  onClick={() => engineRef.current?.nudgePostcardCamera(0, 0, -0.06)}
+                  className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Postcard Caption + Shutter Button */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <label className="flex-1 flex items-center gap-2 bg-[#140507] border-2 border-[#991B1B] px-2.5 py-1.5">
+                <span className="text-[11px] font-bold text-[#FCA5A5] whitespace-nowrap">
+                  Postcard Note:
+                </span>
+                <input
+                  type="text"
+                  maxLength={54}
+                  value={hud.postcardCaption}
+                  onChange={(e) => engineRef.current?.setPostcardCaption(e.target.value)}
+                  placeholder="Warm Wishes from Our Cozy Cabin!"
+                  className="w-full bg-transparent text-xs font-ui-pixel text-[#FFF8F6] outline-none"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSnapPostcard}
+                className="pixel-btn-red h-10 px-5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Snap Postcard Photo!</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 5. PAUSE MODAL WITH CREATOR LINKS */}
       {hud.state === 'PAUSED' && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#140507]/75 p-4">
@@ -718,6 +1176,14 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="pixel-btn-white h-11 px-5 flex items-center justify-center gap-2 text-sm font-bold cursor-pointer"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>Settings</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => engineRef.current?.startNewGame(hud.mode)}
                 className="pixel-btn-white h-11 px-5 flex items-center justify-center gap-2 text-sm font-bold cursor-pointer"
               >
@@ -736,46 +1202,84 @@ export default function App() {
         </div>
       )}
 
-      {/* 6. VICTORY MODAL WITH CREATOR LINKS */}
+      {/* 6. VICTORY POSTCARD KEEPSAKE MODAL WITH CREATOR LINKS */}
       {hud.state === 'VICTORY' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#140507]/80 p-4">
-          <div className="pixel-panel p-6 sm:p-7 max-w-md w-full text-center space-y-5">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#140507]/85 p-4 overflow-y-auto">
+          <div className="pixel-panel p-5 sm:p-6 max-w-xl w-full text-center space-y-4 my-auto">
             <div className="h-2 w-full candy-trim" />
             <div className="flex items-center justify-center gap-2 text-[#FDE047]">
-              <Trees className="w-7 h-7" />
-              <Gift className="w-7 h-7 text-[#EF4444]" />
-            </div>
-            <h2 className="font-display-pixel text-base sm:text-lg text-[#FFF8F6]">
-              MERRY CHRISTMAS!
-            </h2>
-            <p className="font-ui-pixel text-xs text-[#FEE2E2] leading-relaxed">
-              Your custom-designed cabin looks magical, the gifts are opened, and everyone celebrated together around the tree!
-            </p>
-
-            <div className="grid grid-cols-2 gap-2 text-left bg-[#2B090C] border-2 border-[#991B1B] p-3 text-xs">
-              <div className="text-[#FCA5A5]">Design Score</div>
-              <div className="font-mono-num font-bold text-right text-[#FFF8F6]">
-                {hud.score}
-              </div>
-              <div className="text-[#FCA5A5]">Furniture Placed</div>
-              <div className="font-mono-num font-bold text-right text-[#FFF8F6]">
-                {hud.placedCount}
-              </div>
-              <div className="text-[#FCA5A5]">Secret Snow Crate</div>
-              <div className="font-mono-num font-bold text-right text-[#FEF08A]">
-                {hud.secretCrateFound ? 'Found!' : 'Missed'}
-              </div>
-              <div className="text-[#FCA5A5]">Guests Gathered</div>
-              <div className="font-mono-num font-bold text-right text-[#FFF8F6]">
-                {hud.guestsArrived}/{hud.totalGuests}
-              </div>
+              <Trees className="w-6 h-6" />
+              <h2 className="font-display-pixel text-base sm:text-lg text-[#FFF8F6]">
+                CHRISTMAS POSTCARD KEEPSAKE
+              </h2>
+              <Gift className="w-6 h-6 text-[#EF4444]" />
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            {capturedPostcardUrl ? (
+              <div className="bg-[#24090C] border-2 border-[#FEF08A] p-1.5 shadow-xl">
+                <img
+                  src={capturedPostcardUrl}
+                  alt="Captured Christmas Cabin Postcard"
+                  className="w-full h-auto block"
+                />
+              </div>
+            ) : (
+              <p className="font-ui-pixel text-xs text-[#FEE2E2] leading-relaxed">
+                Your custom-designed cabin looks magical, the gifts are opened, and everyone celebrated together around the tree!
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left bg-[#2B090C] border-2 border-[#991B1B] p-2.5 text-[11px]">
+              <div>
+                <div className="text-[#FCA5A5]">Score</div>
+                <div className="font-mono-num font-bold text-[#FFF8F6]">{hud.score}</div>
+              </div>
+              <div>
+                <div className="text-[#FCA5A5]">Snowman</div>
+                <div className="font-bold text-[#FEF08A]">
+                  {hud.customSnowman.built ? 'Styled!' : 'Skipped'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#FCA5A5]">Family Sleigh</div>
+                <div className="font-bold text-[#FEF08A]">
+                  {hud.sleighDiscovered ? 'Found!' : 'Hidden'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#FCA5A5]">Photo Album</div>
+                <div className="font-bold text-[#FEF08A]">
+                  {hud.albumCompleted ? 'Recreated!' : 'Optional'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {capturedPostcardUrl && (
+                <button
+                  type="button"
+                  onClick={handleDownloadPostcard}
+                  className="pixel-btn-red h-10 px-4 flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Save Postcard (.png)</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCapturedPostcardUrl(null);
+                  engineRef.current?.retakePostcardPhoto();
+                }}
+                className="pixel-btn-white h-10 px-4 flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Retake Photo</span>
+              </button>
               <button
                 type="button"
                 onClick={() => engineRef.current?.startNewGame(hud.mode)}
-                className="pixel-btn-red h-11 px-6 flex items-center gap-2 text-sm font-bold whitespace-nowrap cursor-pointer"
+                className="pixel-btn-white h-10 px-4 flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Design Again</span>
@@ -783,7 +1287,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.returnToTitle()}
-                className="pixel-btn-white h-11 px-5 text-sm font-bold whitespace-nowrap cursor-pointer"
+                className="pixel-btn-white h-10 px-4 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
               >
                 Title Menu
               </button>
@@ -811,6 +1315,410 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* 6b. FUSE BOX 3-WIRE REPAIR MINI-GAME */}
+      {hud.fusePuzzleOpen && hud.state === 'PLAYING' && (
+        <FuseBoxModal
+          onComplete={() => engineRef.current?.completeFuseRepair()}
+          onClose={() => engineRef.current?.closeFusePuzzle()}
+        />
+      )}
+
+      {/* 6b-2. UPRIGHT PIANO WASD RHYTHM MINI-GAME */}
+      {hud.pianoModalOpen && (
+        <PianoModal
+          onComplete={(bonusScore, zeroMistakes) =>
+            engineRef.current?.completePianoConcert(bonusScore, zeroMistakes)
+          }
+          onClose={() => engineRef.current?.closePianoModal()}
+        />
+      )}
+
+      {/* 6c. CUSTOM SNOWMAN STYLIST MODAL */}
+      {hud.snowmanModalOpen && hud.state === 'PLAYING' && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#140507]/75 p-4">
+          <div className="pixel-panel p-5 max-w-md w-full space-y-4">
+            <div className="h-2 w-full candy-trim" />
+            <div className="flex items-center justify-between border-b border-[#991B1B] pb-2">
+              <div className="flex items-center gap-2">
+                <Snowflake className="w-4 h-4 text-[#93C5FD]" />
+                <h3 className="font-display-pixel text-sm text-[#FFF8F6]">
+                  CUSTOMIZE SNOWMAN
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Snowman Stylist"
+                onClick={() => engineRef.current?.closeSnowmanModal()}
+                className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Hat Choices */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-[#FCA5A5]">Hat</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'none', label: 'Bare Head' },
+                    { id: 'tilted_tophat', label: 'Tilted Top Hat' },
+                    { id: 'cozy_beanie', label: 'Cozy Beanie' },
+                  ] as Array<{ id: SnowmanHat; label: string }>
+                ).map((item) => {
+                  const unlocked = hud.customSnowman.unlockedHats.includes(item.id);
+                  const active = hud.customSnowman.hat === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => engineRef.current?.setSnowmanStyle('hat', item.id)}
+                      className={`px-2 py-2 text-[11px] font-bold border-2 whitespace-nowrap ${
+                        !unlocked
+                          ? 'bg-[#1A0608] border-[#450A0A] text-[#7F1D1D] cursor-not-allowed'
+                          : active
+                          ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6] cursor-pointer'
+                          : 'bg-[#2B090C] border-[#991B1B] text-[#FEE2E2] hover:bg-[#450A0A] cursor-pointer'
+                      }`}
+                    >
+                      {unlocked ? item.label : 'Find in Snow'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Nose Choices */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-[#FCA5A5]">Nose</div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'carrot', label: 'Classic Carrot' },
+                    { id: 'candy_cane', label: 'Candy Cane' },
+                  ] as Array<{ id: SnowmanNose; label: string }>
+                ).map((item) => {
+                  const unlocked = hud.customSnowman.unlockedNoses.includes(item.id);
+                  const active = hud.customSnowman.nose === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => engineRef.current?.setSnowmanStyle('nose', item.id)}
+                      className={`px-2 py-2 text-[11px] font-bold border-2 whitespace-nowrap ${
+                        !unlocked
+                          ? 'bg-[#1A0608] border-[#450A0A] text-[#7F1D1D] cursor-not-allowed'
+                          : active
+                          ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6] cursor-pointer'
+                          : 'bg-[#2B090C] border-[#991B1B] text-[#FEE2E2] hover:bg-[#450A0A] cursor-pointer'
+                      }`}
+                    >
+                      {unlocked ? item.label : 'Find in Snow'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Scarf Choices */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-[#FCA5A5]">Scarf</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'none', label: 'No Scarf' },
+                    { id: 'classic', label: 'Classic Red' },
+                    { id: 'extra_long', label: 'Extra-Long' },
+                  ] as Array<{ id: SnowmanScarf; label: string }>
+                ).map((item) => {
+                  const unlocked = hud.customSnowman.unlockedScarfs.includes(item.id);
+                  const active = hud.customSnowman.scarf === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => engineRef.current?.setSnowmanStyle('scarf', item.id)}
+                      className={`px-2 py-2 text-[11px] font-bold border-2 whitespace-nowrap ${
+                        !unlocked
+                          ? 'bg-[#1A0608] border-[#450A0A] text-[#7F1D1D] cursor-not-allowed'
+                          : active
+                          ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6] cursor-pointer'
+                          : 'bg-[#2B090C] border-[#991B1B] text-[#FEE2E2] hover:bg-[#450A0A] cursor-pointer'
+                      }`}
+                    >
+                      {unlocked ? item.label : 'Find in Snow'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#991B1B]">
+              <span className="text-[11px] text-[#FCA5A5]">
+                Walk over sparkling snow props to unlock more!
+              </span>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.closeSnowmanModal()}
+                className="pixel-btn-red h-9 px-5 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6d. GRANDMA ROSE'S OLD PHOTO ALBUM MODAL */}
+      {hud.albumModalOpen && hud.albumChallenge && hud.state === 'PLAYING' && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#140507]/75 p-4">
+          <div className="pixel-panel p-5 max-w-md w-full space-y-4">
+            <div className="h-2 w-full candy-trim" />
+            <div className="flex items-center justify-between border-b border-[#991B1B] pb-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#FEF08A]" />
+                <h3 className="font-display-pixel text-xs sm:text-sm text-[#FFF8F6]">
+                  GRANDMA&apos;S OLD PHOTO ALBUM
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Photo Album"
+                onClick={() => engineRef.current?.closeAlbumModal()}
+                className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#3E2723] border-2 border-[#D4A373] p-3.5 space-y-2 text-left">
+              <div className="font-ui-pixel text-sm font-bold text-[#FDE68A]">
+                {hud.albumChallenge.title}
+              </div>
+              <p className="text-xs text-[#FDE8D7] leading-relaxed">
+                &ldquo;{hud.albumChallenge.subtitle}&rdquo;
+              </p>
+
+              <div className="pt-2 space-y-1.5 border-t border-[#8D6E63]/50 text-xs">
+                {hud.albumChallenge.requiresFireplace && (
+                  <div className="flex items-center gap-2 text-[#FFF8F6]">
+                    <span className={hud.fireplaceLit ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'}>
+                      {hud.fireplaceLit ? '✓' : '○'}
+                    </span>
+                    <span>Warm lit fireplace</span>
+                  </div>
+                )}
+                {hud.albumChallenge.requiresTree && (
+                  <div className="flex items-center gap-2 text-[#FFF8F6]">
+                    <span
+                      className={
+                        hud.checklist.treePlaced ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'
+                      }
+                    >
+                      {hud.checklist.treePlaced ? '✓' : '○'}
+                    </span>
+                    <span>Christmas Tree inside cabin</span>
+                  </div>
+                )}
+                {hud.albumChallenge.requiresSeating && (
+                  <div className="flex items-center gap-2 text-[#FFF8F6]">
+                    <span
+                      className={
+                        hud.checklist.tableAndChairsPlaced || hud.placedCount >= 3
+                          ? 'text-[#86EFAC]'
+                          : 'text-[#FCA5A5]'
+                      }
+                    >
+                      {hud.checklist.tableAndChairsPlaced || hud.placedCount >= 3 ? '✓' : '○'}
+                    </span>
+                    <span>Cozy chair or sofa nearby</span>
+                  </div>
+                )}
+                {hud.albumChallenge.requiresTreatTable && (
+                  <div className="flex items-center gap-2 text-[#FFF8F6]">
+                    <span
+                      className={hud.albumMatched ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'}
+                    >
+                      {hud.albumMatched ? '✓' : '○'}
+                    </span>
+                    <span>Holiday Table, Cookies, or Cocoa Cart</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.dismissAlbumChallenge()}
+                className="pixel-btn-white h-10 px-4 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Skip (No Penalty)
+              </button>
+
+              <button
+                type="button"
+                disabled={!hud.albumMatched}
+                onClick={() => engineRef.current?.completeAlbumChallenge()}
+                className={`h-10 px-4 text-xs font-bold whitespace-nowrap border-2 ${
+                  hud.albumMatched
+                    ? 'pixel-btn-red cursor-pointer'
+                    : 'bg-[#2B090C] border-[#7F1D1D] text-[#FCA5A5]/60 cursor-not-allowed'
+                }`}
+              >
+                {hud.albumMatched ? 'Recreate Photo! (+200)' : 'Place Items First'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. SETTINGS MODAL (Audio Volumes, Track Picker, Display Mode: Borderless / Fullscreen / Windowed) */}
+      {settingsOpen && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#140507]/80 p-4">
+          <div className="pixel-panel p-5 sm:p-6 max-w-md w-full space-y-4">
+            <div className="h-2 w-full candy-trim" />
+
+            <div className="flex items-center justify-between border-b border-[#991B1B] pb-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#FEF08A]" />
+                <h2 className="font-display-pixel text-sm sm:text-base text-[#FFF8F6]">
+                  SETTINGS
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Close Settings"
+                className="pixel-btn-white w-8 h-8 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Music Volume */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-[#FFF8F6]">Music Volume</span>
+                <span className="font-mono-num text-[#FEF08A]">{musicVolume}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={musicVolume}
+                onChange={(e) => handleMusicVolumeChange(Number(e.target.value))}
+                className="w-full accent-[#DC2626] cursor-pointer"
+              />
+            </div>
+
+            {/* Sound Effects Volume */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-[#FFF8F6]">Sound Effects Volume</span>
+                <span className="font-mono-num text-[#FEF08A]">{sfxVolume}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={sfxVolume}
+                onChange={(e) => handleSfxVolumeChange(Number(e.target.value))}
+                className="w-full accent-[#DC2626] cursor-pointer"
+              />
+            </div>
+
+            {/* Music Track Selection */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-[#FFF8F6]">Festive Music Track</div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto Mix (All)' },
+                    { id: 'jingle_bounce', label: 'Jingle Bounce' },
+                    { id: 'snowflake_waltz', label: 'Snowflake Waltz' },
+                    { id: 'deck_the_cabin', label: 'Fireside Carol' },
+                  ] as const
+                ).map((tr) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={() => handleTrackChange(tr.id)}
+                    className={`px-2.5 py-2 text-xs font-bold border-2 cursor-pointer whitespace-nowrap ${
+                      trackMode === tr.id
+                        ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6]'
+                        : 'bg-[#2B090C] border-[#991B1B] text-[#FCA5A5] hover:bg-[#450A0A]'
+                    }`}
+                  >
+                    {tr.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Display Mode (Borderless Default / Fullscreen / Windowed) */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-[#FFF8F6]">Display Mode</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'borderless', label: 'Borderless', icon: Monitor },
+                    { id: 'fullscreen', label: 'Fullscreen', icon: Maximize2 },
+                    { id: 'windowed', label: 'Windowed', icon: Monitor },
+                  ] as const
+                ).map((dm) => {
+                  const Icon = dm.icon;
+                  return (
+                    <button
+                      key={dm.id}
+                      type="button"
+                      onClick={() => void handleDisplayModeChange(dm.id)}
+                      className={`px-2 py-2 text-[11px] font-bold border-2 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                        displayMode === dm.id
+                          ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6]'
+                          : 'bg-[#2B090C] border-[#991B1B] text-[#FCA5A5] hover:bg-[#450A0A]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{dm.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center justify-between gap-3 border-t border-[#991B1B]">
+              {isDesktop ? (
+                <button
+                  type="button"
+                  onClick={() => void window.desktopBridge?.quitApp?.()}
+                  className="pixel-btn-white h-10 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Exit Game</span>
+                </button>
+              ) : (
+                <span className="text-[11px] text-[#FCA5A5]">
+                  Default: Borderless
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="pixel-btn-red h-10 px-6 text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Save &amp; Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+    </MotionConfig>
   );
 }

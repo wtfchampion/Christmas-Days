@@ -7,6 +7,7 @@ import {
   getItemFootprint,
   HOUSE_BOUNDS,
   SECRET_MOUND_POS,
+  SLEIGH_POS,
   StardewCabinRenderer,
   WOODPILE_POS,
   WORLD_H,
@@ -14,8 +15,10 @@ import {
 } from './stardewCabinRenderer';
 import {
   ConfettiParticle,
+  CustomSnowmanState,
   DesignChecklist,
   EmberParticle,
+  FamilyAlbumChallenge,
   FloatingToast,
   GameMode,
   GameState,
@@ -25,10 +28,39 @@ import {
   PlacedFurniture,
   PlaceableType,
   PlayerState,
+  PositiveOpportunityKind,
+  PostcardFilter,
   RandomEventKind,
+  RoadPasserby,
+  SnowballParticle,
   Snowflake,
+  SnowmanHat,
+  SnowmanNose,
+  SnowmanPropPickup,
+  SnowmanScarf,
   SupplyCrate,
 } from './types';
+
+const ALBUM_CHALLENGES: FamilyAlbumChallenge[] = [
+  {
+    id: 'hearth_memory',
+    title: '1988 Fireside Photo',
+    subtitle: 'Recreate Grandma Rose’s photo: Light the Fireplace, place Seating & a Table!',
+    requiresFireplace: true,
+    requiresTree: false,
+    requiresSeating: true,
+    requiresTreatTable: true,
+  },
+  {
+    id: 'tree_cocoa_memory',
+    title: '1994 Tree & Cocoa Photo',
+    subtitle: 'Recreate the holiday snapshot: Place a Christmas Tree, Seating & a Treat Table!',
+    requiresFireplace: false,
+    requiresTree: true,
+    requiresSeating: true,
+    requiresTreatTable: true,
+  },
+];
 
 const CRATE_BLUEPRINTS: Array<{
   id: string;
@@ -46,6 +78,8 @@ const CRATE_BLUEPRINTS: Array<{
     unlocks: [
       { type: 'tree', label: 'Christmas Tree' },
       { type: 'rug_green', label: 'Festive Green Rug' },
+      { type: 'wreath_stand', label: 'Garland Arch Stand' },
+      { type: 'nutcracker', label: 'Nutcracker Soldier' },
     ],
   },
   {
@@ -56,29 +90,62 @@ const CRATE_BLUEPRINTS: Array<{
     unlocks: [
       { type: 'sofa', label: 'Cozy Sofa' },
       { type: 'armchair', label: 'Plush Armchair' },
+      { type: 'hearth_bench', label: 'Velvet Settee' },
+      { type: 'bookshelf_xmas', label: 'Festive Bookcase' },
       { type: 'lamp', label: 'Floor Lamp' },
     ],
   },
   {
+    id: 'crate_cozy',
+    label: 'Music & Lounge Box',
+    x: 36,
+    y: 138,
+    unlocks: [
+      { type: 'piano', label: 'Upright Piano' },
+      { type: 'record_player', label: 'Vintage Gramophone' },
+      { type: 'cocoa_cart', label: 'Hot Cocoa Cart' },
+      { type: 'clock', label: 'Grandfather Clock' },
+      { type: 'cat_bed', label: 'Cozy Cat Cushion' },
+    ],
+  },
+  {
     id: 'crate_dining',
-    label: 'Dining Table Box',
+    label: 'Banquet & Feast Box',
     x: 100,
     y: 224,
     unlocks: [
+      { type: 'dinner_roast', label: 'Christmas Roast Table' },
       { type: 'table', label: 'Holiday Table' },
+      { type: 'cookie_table', label: 'Cookie Feast Table' },
+      { type: 'punch_table', label: 'Punch & Cake Bar' },
       { type: 'chair', label: 'Dining Chair' },
       { type: 'chair', label: 'Dining Chair' },
     ],
   },
   {
     id: 'crate_gifts',
-    label: 'Gifts & Decor Box',
+    label: 'Toys & Gifts Box',
     x: 64,
     y: 266,
     unlocks: [
       { type: 'gift_pile', label: 'Holiday Gifts' },
+      { type: 'train_set', label: 'Holiday Toy Train' },
+      { type: 'snowglobe_stand', label: 'Giant Snowglobe' },
       { type: 'candy_cane', label: 'Candy Cane' },
       { type: 'snowman', label: 'Snowman Plush' },
+    ],
+  },
+  {
+    id: 'crate_decor',
+    label: 'Bakery & Hearth Box',
+    x: 114,
+    y: 256,
+    unlocks: [
+      { type: 'gingerbread', label: 'Gingerbread Table' },
+      { type: 'poinsettia', label: 'Poinsettia Pot' },
+      { type: 'rug_red', label: 'Crimson Rug' },
+      { type: 'chair', label: 'Cozy Chair' },
+      { type: 'armchair', label: 'Fireside Chair' },
     ],
   },
   {
@@ -89,8 +156,10 @@ const CRATE_BLUEPRINTS: Array<{
     isSecret: true,
     unlocks: [
       { type: 'gift_pile', label: 'Bonus Gifts' },
+      { type: 'train_set', label: 'Deluxe Toy Train' },
+      { type: 'snowglobe_stand', label: 'Winter Snowglobe' },
       { type: 'lamp', label: 'Golden Lamp' },
-      { type: 'candy_cane', label: 'Giant Candy Cane' },
+      { type: 'wreath_stand', label: 'Festive Arch' },
     ],
   },
 ];
@@ -108,7 +177,7 @@ export class ChristmasGameEngine {
 
   private state: GameState = 'SPLASH';
   private mode: GameMode = 'festive';
-  private splashTimer = 2.5;
+  private splashTimer = 3.1;
 
   // Smooth Camera (1.0 during gameplay for razor-sharp 2x pixels; zooms out in Finale!)
   private camX = WORLD_W / 2;
@@ -127,26 +196,49 @@ export class ChristmasGameEngine {
   private furnitureMovedCount = 0;
   private lightsChosen = false;
 
-  // Random events
+  // Random & Positive Opportunities
   private powerOut = false;
+  private fusePuzzleOpen = false;
   private treeMessed = false;
   private brokenLight = false;
   private secretCrateFound = false;
   private nextEventTimer = 22;
+  private nextPositiveTimer = 11;
+  private positiveOpportunity: PositiveOpportunityKind = 'none';
+  private snowTracksActive = false;
+  private sleighDiscovered = false;
+  private albumChallenge: FamilyAlbumChallenge | null = null;
+  private albumCompleted = false;
+  private albumModalOpen = false;
 
-  // Finale state
+  // Custom Snowman
+  private customSnowman: CustomSnowmanState = this.createInitialSnowman(false);
+  private snowmanProps: SnowmanPropPickup[] = [];
+  private snowmanModalOpen = false;
+
+  // Finale, Celebration Piano & Postcard Camera state
   private giftsOpened = false;
   private finaleStageTimer = 0;
   private guestSpawnIndex = 0;
   private guestSpawnTimer = 0;
   private score = 0;
   private doorOpenTimer = 0;
+  private pianoModalOpen = false;
+  private pianoCompleted = false;
+  private sittingOnPiano = false;
+  private postcardFilter: PostcardFilter = 'warm_memory';
+  private postcardCaption = 'Warm Wishes from Our Cozy Cabin!';
+  private cameraFlash = 0;
+  private pendingVictoryAfterFlash = false;
 
   private furniture: PlacedFurniture[] = [];
   private crates: SupplyCrate[] = [];
   private guests: GuestNPC[] = [];
+  private roadPassersby: RoadPasserby[] = [];
+  private nextPasserbyTimer = 6;
   private player: PlayerState = this.createInitialPlayer();
   private snowflakes: Snowflake[] = this.createSnowflakes();
+  private snowballs: SnowballParticle[] = [];
   private embers: EmberParticle[] = [];
   private confetti: ConfettiParticle[] = [];
   private toasts: FloatingToast[] = [];
@@ -168,6 +260,10 @@ export class ChristmasGameEngine {
     | { kind: 'fireplace' }
     | { kind: 'woodpile' }
     | { kind: 'window' }
+    | { kind: 'sleigh_tracks' }
+    | { kind: 'snowman' }
+    | { kind: 'grandma_album' }
+    | { kind: 'piano_sit' }
     | null = null;
 
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (hud: HudSnapshot) => void) {
@@ -181,6 +277,21 @@ export class ChristmasGameEngine {
     this.setupTitleScene();
     this.attachListeners();
     this.emitHud();
+  }
+
+  private createInitialSnowman(decorated: boolean): CustomSnowmanState {
+    return {
+      x: decorated ? 24 : 68,
+      y: decorated ? 236 : 216,
+      rollProgress: decorated ? 100 : 0,
+      built: decorated,
+      hat: decorated ? 'tilted_tophat' : 'none',
+      nose: decorated ? 'candy_cane' : 'carrot',
+      scarf: decorated ? 'extra_long' : 'classic',
+      unlockedHats: decorated ? ['none', 'tilted_tophat', 'cozy_beanie'] : ['none'],
+      unlockedNoses: decorated ? ['carrot', 'candy_cane'] : ['carrot'],
+      unlockedScarfs: decorated ? ['none', 'classic', 'extra_long'] : ['none', 'classic'],
+    };
   }
 
   private createInitialPlayer(): PlayerState {
@@ -202,31 +313,49 @@ export class ChristmasGameEngine {
       name: string;
       archetype: GuestNPC['archetype'];
       angle: number;
+      playMode?: 'indoor' | 'snow' | 'later';
+      startX?: number;
+      startY?: number;
     }> = [
-      { id: 'grandma', name: 'Grandma Rose', archetype: 'grandma', angle: 2.6 },
-      { id: 'dad', name: 'Dad Thomas', archetype: 'dad', angle: 0.4 },
-      { id: 'mom', name: 'Mom Clara', archetype: 'mom', angle: 1.3 },
-      { id: 'lily', name: 'Little Lily', archetype: 'lily', angle: 2.0 },
-      { id: 'uncle', name: 'Uncle Arthur', archetype: 'uncle', angle: -0.5 },
-      { id: 'maya', name: 'Maya', archetype: 'maya', angle: 3.4 },
+      { id: 'grandma', name: 'Grandma Rose', archetype: 'grandma', angle: 2.6, playMode: 'indoor', startX: 224, startY: 146 },
+      { id: 'uncle', name: 'Uncle Arthur', archetype: 'uncle', angle: -0.5, playMode: 'indoor', startX: 274, startY: 212 },
+      { id: 'lily', name: 'Little Lily', archetype: 'lily', angle: 2.0, playMode: 'snow', startX: 36, startY: 218 },
+      { id: 'maya', name: 'Maya', archetype: 'maya', angle: 3.4, playMode: 'snow', startX: 84, startY: 244 },
+      { id: 'dad', name: 'Dad Thomas', archetype: 'dad', angle: 0.4, playMode: 'later' },
+      { id: 'mom', name: 'Mom Clara', archetype: 'mom', angle: 1.3, playMode: 'later' },
     ];
 
-    return list.map((g, idx) => ({
-      id: g.id,
-      name: g.name,
-      archetype: g.archetype,
-      x: allArrived ? 420 + Math.cos(g.angle) * 38 : -16,
-      y: allArrived ? 172 + Math.sin(g.angle) * 28 : 156 + (idx % 2) * 12,
-      targetX: 420 + Math.cos(g.angle) * 38,
-      targetY: 172 + Math.sin(g.angle) * 28,
-      facing: 1,
-      walkPhase: 0,
-      pose: allArrived ? (idx % 2 === 0 ? 'cocoa' : 'cheer') : 'walk',
-      arrived: allArrived,
-      bubble: 'none',
-      stateTimer: 4 + idx,
-      orbitAngle: g.angle,
-    }));
+    return list.map((g, idx) => {
+      const arrived = allArrived || g.playMode !== 'later';
+      const x = allArrived
+        ? 420 + Math.cos(g.angle) * 38
+        : g.playMode !== 'later' && g.startX !== undefined
+        ? g.startX
+        : -16;
+      const y = allArrived
+        ? 172 + Math.sin(g.angle) * 28
+        : g.playMode !== 'later' && g.startY !== undefined
+        ? g.startY
+        : 156 + (idx % 2) * 12;
+      const isSnow = !allArrived && g.playMode === 'snow';
+      return {
+        id: g.id,
+        name: g.name,
+        archetype: g.archetype,
+        x,
+        y,
+        targetX: x,
+        targetY: y,
+        facing: 1,
+        walkPhase: 0,
+        pose: allArrived ? (idx % 2 === 0 ? 'cocoa' : 'cheer') : isSnow ? 'snowball' : 'idle',
+        arrived,
+        bubble: isSnow ? 'snow' : 'none',
+        stateTimer: 1.2 + idx * 0.6,
+        orbitAngle: g.angle,
+        activity: isSnow ? 'snow_play' : 'idle',
+      };
+    });
   }
 
   private setupTitleScene(): void {
@@ -242,17 +371,56 @@ export class ChristmasGameEngine {
 
     this.furniture = [
       { uid: 't_rug1', type: 'rug_red', label: 'Red Rug', x: 335, y: 184, rotation: 0, placed: true },
+      { uid: 't_rug2', type: 'rug_green', label: 'Green Rug', x: 472, y: 182, rotation: 0, placed: true },
       { uid: 't_tree', type: 'tree', label: 'Christmas Tree', x: 468, y: 158, rotation: 0, placed: true },
       { uid: 't_gifts', type: 'gift_pile', label: 'Holiday Gifts', x: 462, y: 178, rotation: 0, placed: true },
-      { uid: 't_sofa', type: 'sofa', label: 'Cozy Sofa', x: 335, y: 218, rotation: 0, placed: true },
+      { uid: 't_sofa', type: 'sofa', label: 'Cozy Sofa', x: 335, y: 220, rotation: 0, placed: true },
       { uid: 't_arm1', type: 'armchair', label: 'Armchair', x: 274, y: 174, rotation: 0, placed: true },
       { uid: 't_arm2', type: 'armchair', label: 'Armchair', x: 394, y: 174, rotation: 1, placed: true },
-      { uid: 't_tbl', type: 'table', label: 'Holiday Table', x: 335, y: 176, rotation: 0, placed: true },
+      { uid: 't_tbl', type: 'table', label: 'Holiday Table', x: 335, y: 176, rotation: 0, placed: true, cookiesLeft: 5, maxCookies: 6 },
+      { uid: 't_cookie', type: 'cookie_table', label: 'Cookie Feast Table', x: 266, y: 234, rotation: 0, placed: true, cookiesLeft: 8, maxCookies: 8 },
+      { uid: 't_punch', type: 'punch_table', label: 'Punch & Cake Bar', x: 382, y: 236, rotation: 0, placed: true, cookiesLeft: 6, maxCookies: 6 },
       { uid: 't_lamp', type: 'lamp', label: 'Floor Lamp', x: 222, y: 122, rotation: 0, placed: true },
-      { uid: 't_snow', type: 'snowman', label: 'Snowman', x: 422, y: 124, rotation: 0, placed: true },
+      { uid: 't_piano', type: 'piano', label: 'Upright Piano', x: 204, y: 244, rotation: 0, placed: true },
+      { uid: 't_clock', type: 'clock', label: 'Grandfather Clock', x: 382, y: 112, rotation: 0, placed: true },
+      { uid: 't_cocoa', type: 'cocoa_cart', label: 'Hot Cocoa Cart', x: 240, y: 122, rotation: 0, placed: true },
+      { uid: 't_nut', type: 'nutcracker', label: 'Nutcracker Soldier', x: 422, y: 120, rotation: 0, placed: true },
+      { uid: 't_snow', type: 'snowman', label: 'Snowman', x: 422, y: 240, rotation: 0, placed: true },
+      { uid: 't_poin', type: 'poinsettia', label: 'Poinsettia Pot', x: 298, y: 114, rotation: 0, placed: true },
+      { uid: 't_ging', type: 'gingerbread', label: 'Gingerbread Table', x: 506, y: 214, rotation: 0, placed: true },
       { uid: 't_cane', type: 'candy_cane', label: 'Candy Cane', x: 506, y: 158, rotation: 0, placed: true },
+      { uid: 't_train', type: 'train_set', label: 'Holiday Toy Train', x: 416, y: 268, rotation: 0, placed: true },
+      { uid: 't_gram', type: 'record_player', label: 'Vintage Gramophone', x: 204, y: 184, rotation: 0, placed: true },
     ];
     this.crates = [];
+    this.snowballs = [];
+    this.roadPassersby = [
+      {
+        id: 'title_passer',
+        archetype: 'mom',
+        x: 56,
+        y: 95,
+        dirX: 1,
+        speed: 16,
+        walkPhase: 0,
+        carryingLantern: true,
+        waved: false,
+      },
+    ];
+    this.nextPasserbyTimer = 14;
+    this.pianoModalOpen = false;
+    this.pianoCompleted = false;
+    this.sittingOnPiano = false;
+    this.customSnowman = this.createInitialSnowman(true);
+    this.snowmanProps = [];
+    this.snowTracksActive = false;
+    this.sleighDiscovered = true;
+    this.positiveOpportunity = 'none';
+    this.albumChallenge = null;
+    this.albumCompleted = false;
+    this.albumModalOpen = false;
+    this.snowmanModalOpen = false;
+    this.cameraFlash = 0;
     this.guests = this.createGuestsList(true);
     this.player = { ...this.createInitialPlayer(), x: 298, y: 168 };
     this.camX = WORLD_W / 2;
@@ -306,6 +474,7 @@ export class ChristmasGameEngine {
     if (this.state !== 'SPLASH') return;
     audioEngine.unlock();
     audioEngine.playSplashChime();
+    audioEngine.startMusic(true);
     this.state = 'TITLE_MENU';
     this.emitHud();
   }
@@ -322,10 +491,27 @@ export class ChristmasGameEngine {
     this.lightsChosen = false;
 
     this.powerOut = false;
+    this.fusePuzzleOpen = false;
     this.treeMessed = false;
     this.brokenLight = false;
     this.secretCrateFound = false;
-    this.nextEventTimer = mode === 'festive' ? 18 : 34;
+    this.nextEventTimer = mode === 'festive' ? 22 : 38;
+    this.nextPositiveTimer = 9;
+    this.positiveOpportunity = 'none';
+    this.snowTracksActive = false;
+    this.sleighDiscovered = false;
+    this.albumChallenge = null;
+    this.albumCompleted = false;
+    this.albumModalOpen = false;
+
+    this.customSnowman = this.createInitialSnowman(false);
+    this.snowmanProps = [
+      { id: 'prop_hat', label: 'Tilted Top Hat', kind: 'hat', value: 'tilted_tophat', x: 46, y: 128, collected: false },
+      { id: 'prop_beanie', label: 'Cozy Beanie', kind: 'hat', value: 'cozy_beanie', x: 108, y: 192, collected: false },
+      { id: 'prop_nose', label: 'Candy Cane Nose', kind: 'nose', value: 'candy_cane', x: 108, y: 274, collected: false },
+      { id: 'prop_scarf', label: 'Extra-Long Scarf', kind: 'scarf', value: 'extra_long', x: 44, y: 206, collected: false },
+    ];
+    this.snowmanModalOpen = false;
 
     this.giftsOpened = false;
     this.finaleStageTimer = 0;
@@ -333,6 +519,15 @@ export class ChristmasGameEngine {
     this.guestSpawnTimer = 0;
     this.score = 0;
     this.doorOpenTimer = 0;
+    this.pianoModalOpen = false;
+    this.pianoCompleted = false;
+    this.sittingOnPiano = false;
+    this.roadPassersby = [];
+    this.nextPasserbyTimer = 8;
+    this.postcardFilter = 'warm_memory';
+    this.postcardCaption = 'Warm Wishes from Our Cozy Cabin!';
+    this.cameraFlash = 0;
+    this.pendingVictoryAfterFlash = false;
     this.draggingItem = null;
     this.selectedUid = null;
     this.pendingAction = null;
@@ -372,6 +567,7 @@ export class ChristmasGameEngine {
 
     this.guests = this.createGuestsList(false);
     this.player = this.createInitialPlayer();
+    this.snowballs = [];
     this.confetti = [];
     this.toasts = [];
     this.state = 'PLAYING';
@@ -383,9 +579,9 @@ export class ChristmasGameEngine {
     this.targetCamY = WORLD_H / 2;
     this.targetCamZoom = 1.0;
 
-    audioEngine.startMusic();
+    audioEngine.startMusic(true);
     audioEngine.playBell();
-    this.addToast(260, 142, 'Bring Crates In & Design Your House!', '#FEF08A');
+    this.addToast(260, 142, 'Bring Crates In & Roll a Snowman Outside!', '#FEF08A');
     this.emitHud();
   }
 
@@ -438,6 +634,7 @@ export class ChristmasGameEngine {
       return;
     }
     this.state = 'FINALE';
+    this.fusePuzzleOpen = false;
     this.draggingItem = null;
     this.selectedUid = null;
     this.heldKeys.clear();
@@ -452,6 +649,16 @@ export class ChristmasGameEngine {
     const ty = tree ? tree.y : 175;
     this.player.clickTarget = { x: Math.max(176, tx - 34), y: Math.min(266, ty + 18) };
 
+    // Bring outdoor snow-playing guests inside to gather around the tree!
+    for (const g of this.guests) {
+      if (g.arrived && g.id !== 'trouble_cat') {
+        g.activity = 'finale_tree';
+        g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * 42));
+        g.targetY = Math.max(122, Math.min(270, ty + Math.sin(g.orbitAngle) * 30));
+        g.bubble = 'tree';
+      }
+    }
+
     audioEngine.startMusic();
     audioEngine.playBell();
     this.addToast(WORLD_W / 2, 84, 'Guests Are Arriving!', '#FEF08A');
@@ -461,6 +668,9 @@ export class ChristmasGameEngine {
   public togglePause(): void {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.fusePuzzleOpen = false;
+      this.snowmanModalOpen = false;
+      this.albumModalOpen = false;
       this.heldKeys.clear();
       this.emitHud();
     } else if (this.state === 'PAUSED') {
@@ -469,9 +679,316 @@ export class ChristmasGameEngine {
     }
   }
 
+  public openFusePuzzle(): void {
+    if (this.state !== 'PLAYING' || !this.powerOut) return;
+    this.fusePuzzleOpen = true;
+    this.heldKeys.clear();
+    this.player.clickTarget = null;
+    this.pendingAction = null;
+    audioEngine.playPickup();
+    this.emitHud();
+  }
+
+  public closeFusePuzzle(): void {
+    if (!this.fusePuzzleOpen) return;
+    this.fusePuzzleOpen = false;
+    this.emitHud();
+  }
+
+  public completeFuseRepair(): void {
+    this.fusePuzzleOpen = false;
+    if (this.powerOut) {
+      this.powerOut = false;
+      this.score += 100;
+      audioEngine.playServeJoy();
+      this.spawnConfetti(FUSEBOX_POS.x + 16, 72, 22);
+      this.addToast(FUSEBOX_POS.x + 26, 74, 'Power Restored!', '#4ADE80');
+    }
+    this.emitHud();
+  }
+
+  public openSnowmanModal(): void {
+    if (this.state !== 'PLAYING' || !this.customSnowman.built) return;
+    this.snowmanModalOpen = true;
+    this.heldKeys.clear();
+    this.player.clickTarget = null;
+    audioEngine.playPickup();
+    this.emitHud();
+  }
+
+  public closeSnowmanModal(): void {
+    this.snowmanModalOpen = false;
+    this.emitHud();
+  }
+
+  public setSnowmanStyle(part: 'hat' | 'nose' | 'scarf', val: string): void {
+    if (part === 'hat') {
+      this.customSnowman.hat = val as SnowmanHat;
+    } else if (part === 'nose') {
+      this.customSnowman.nose = val as SnowmanNose;
+    } else {
+      this.customSnowman.scarf = val as SnowmanScarf;
+    }
+    audioEngine.playServeJoy();
+    this.spawnConfetti(this.customSnowman.x, this.customSnowman.y - 16, 10);
+    this.emitHud();
+  }
+
+  public openAlbumModal(): void {
+    if (this.state !== 'PLAYING' || !this.albumChallenge) return;
+    this.albumModalOpen = true;
+    this.heldKeys.clear();
+    this.player.clickTarget = null;
+    audioEngine.playPickup();
+    this.emitHud();
+  }
+
+  public closeAlbumModal(): void {
+    this.albumModalOpen = false;
+    this.emitHud();
+  }
+
+  public isAlbumMatched(): boolean {
+    const ch = this.albumChallenge;
+    if (!ch) return false;
+    const placed = this.furniture.filter((f) => f.placed);
+    if (ch.requiresFireplace && !this.fireplaceLit) return false;
+    if (ch.requiresTree && !placed.some((f) => f.type === 'tree')) return false;
+    if (
+      ch.requiresSeating &&
+      !placed.some((f) => f.type === 'sofa' || f.type === 'armchair' || f.type === 'chair')
+    ) {
+      return false;
+    }
+    if (
+      ch.requiresTreatTable &&
+      !placed.some(
+        (f) =>
+          f.type === 'table' ||
+          f.type === 'cookie_table' ||
+          f.type === 'punch_table' ||
+          f.type === 'cocoa_cart'
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  public completeAlbumChallenge(): void {
+    if (!this.albumChallenge || !this.isAlbumMatched()) return;
+    this.albumCompleted = true;
+    this.albumModalOpen = false;
+    this.positiveOpportunity = 'none';
+    this.score += 200;
+    const grandma = this.guests.find((g) => g.id === 'grandma');
+    if (grandma) {
+      grandma.pose = 'cheer';
+      grandma.bubble = 'heart';
+    }
+    audioEngine.playDayComplete();
+    this.spawnConfetti(335, 150, 32);
+    this.addToast(335, 132, 'Memory Photo Recreated! +200', '#FEF08A');
+    this.emitHud();
+  }
+
+  public dismissAlbumChallenge(): void {
+    this.albumModalOpen = false;
+    this.albumChallenge = null;
+    if (this.positiveOpportunity === 'grandma_album') {
+      this.positiveOpportunity = 'none';
+    }
+    const grandma = this.guests.find((g) => g.id === 'grandma');
+    if (grandma && grandma.bubble === 'album') {
+      grandma.bubble = 'heart';
+    }
+    this.emitHud();
+  }
+
+  public setPostcardFilter(filter: PostcardFilter): void {
+    this.postcardFilter = filter;
+    audioEngine.playPickup();
+    this.emitHud();
+  }
+
+  public setPostcardCaption(caption: string): void {
+    this.postcardCaption = caption;
+    this.emitHud();
+  }
+
+  public nudgePostcardCamera(dx: number, dy: number, dz: number): void {
+    if (this.state !== 'POSTCARD') return;
+    this.targetCamX = Math.max(210, Math.min(350, this.targetCamX + dx));
+    this.targetCamY = Math.max(120, Math.min(195, this.targetCamY + dy));
+    this.targetCamZoom = Math.max(0.78, Math.min(1.06, this.targetCamZoom + dz));
+  }
+
+  public resetPostcardCamera(): void {
+    this.targetCamX = WORLD_W / 2 - 4;
+    this.targetCamY = WORLD_H / 2;
+    this.targetCamZoom = 0.86;
+  }
+
+  public snapPostcardPhoto(): string {
+    // Everyone beams and waves for the snapshot!
+    for (const g of this.guests) {
+      if (g.arrived && g.id !== 'trouble_cat') {
+        g.pose = Math.random() < 0.5 ? 'cheer' : 'wave';
+        g.bubble = 'heart';
+      }
+    }
+    // Render one fresh frame with everybody smiling cleanly before capturing
+    this.cameraFlash = 0;
+    this.draw();
+    const postcardUrl = this.buildPostcardDataUrl();
+
+    this.cameraFlash = 1.0;
+    this.pendingVictoryAfterFlash = true;
+    audioEngine.playDayComplete();
+    this.spawnConfetti(WORLD_W / 2, 120, 36);
+    this.emitHud();
+    return postcardUrl;
+  }
+
+  public retakePostcardPhoto(): void {
+    this.pendingVictoryAfterFlash = false;
+    this.cameraFlash = 0;
+    this.state = 'POSTCARD';
+    this.resetPostcardCamera();
+    this.emitHud();
+  }
+
+  public sitAtPianoAndOpen(): void {
+    const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+    if (!piano) return;
+    this.player.x = piano.x;
+    this.player.y = Math.min(HOUSE_BOUNDS.maxY, piano.y + 4);
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.clickTarget = null;
+    this.player.facing = 1;
+    this.heldKeys.clear();
+    this.sittingOnPiano = true;
+    this.pianoModalOpen = true;
+    audioEngine.playBell();
+    this.emitHud();
+  }
+
+  public closePianoModal(): void {
+    this.pianoModalOpen = false;
+    this.sittingOnPiano = false;
+    this.emitHud();
+  }
+
+  public completePianoConcert(bonusScore: number, zeroMistakes: boolean): void {
+    this.pianoModalOpen = false;
+    this.sittingOnPiano = false;
+    if (!this.pianoCompleted) {
+      this.pianoCompleted = true;
+      this.score += bonusScore;
+    } else {
+      this.score += Math.round(bonusScore * 0.4);
+    }
+    const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+    const px = piano ? piano.x : this.player.x;
+    const py = piano ? piano.y : this.player.y;
+    for (const g of this.guests) {
+      if (g.arrived && g.id !== 'trouble_cat') {
+        g.pose = 'cheer';
+        g.bubble = 'music';
+      }
+    }
+    audioEngine.playDayComplete();
+    this.spawnConfetti(px, py - 24, 38);
+    this.addToast(
+      px,
+      py - 34,
+      zeroMistakes ? `Flawless Piano Carol! +${bonusScore}` : `Wonderful Carol! +${bonusScore}`,
+      '#FEF08A'
+    );
+    this.emitHud();
+  }
+
+  public enterPostcardMode(): void {
+    this.pianoModalOpen = false;
+    this.sittingOnPiano = false;
+    this.heldKeys.clear();
+    this.state = 'POSTCARD';
+    this.targetCamZoom = 0.86;
+    this.targetCamX = WORLD_W / 2 - 4;
+    this.targetCamY = WORLD_H / 2;
+    audioEngine.playBell();
+    this.addToast(WORLD_W / 2, 74, 'Frame & Snap Your Christmas Postcard!', '#FEF08A');
+    this.emitHud();
+  }
+
+  private buildPostcardDataUrl(): string {
+    const out = document.createElement('canvas');
+    out.width = 1240;
+    out.height = 770;
+    const octx = out.getContext('2d');
+    if (!octx) return this.canvas.toDataURL('image/png');
+
+    // Vintage cream Christmas postcard cardstock background
+    octx.fillStyle = '#FFF8F0';
+    octx.fillRect(0, 0, out.width, out.height);
+
+    // Classic red & green candy-stripe outer border
+    for (let i = 0; i < out.width; i += 44) {
+      octx.fillStyle = (i / 44) % 2 === 0 ? '#B91C1C' : '#15803D';
+      octx.fillRect(i, 0, 28, 12);
+      octx.fillRect(i, out.height - 12, 28, 12);
+    }
+    for (let j = 0; j < out.height; j += 44) {
+      octx.fillStyle = (j / 44) % 2 === 0 ? '#15803D' : '#B91C1C';
+      octx.fillRect(0, j, 12, 28);
+      octx.fillRect(out.width - 12, j, 12, 28);
+    }
+
+    // Inner framed game photograph
+    octx.fillStyle = '#450A0A';
+    octx.fillRect(36, 36, 1168, 638);
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(this.canvas, 40, 40, 1160, 630);
+
+    // Bottom Postcard Keepsake Caption + Holiday Stamp & Postmark
+    octx.fillStyle = '#7F1D1D';
+    octx.font = 'bold 26px "Georgia", serif';
+    octx.fillText(this.postcardCaption || 'Warm Wishes from Our Cozy Cabin!', 46, 720);
+
+    octx.fillStyle = '#991B1B';
+    octx.font = 'bold 14px "Silkscreen", monospace';
+    octx.fillText(
+      `CHRISTMAS DAYS · CHAMP STUDIO (WTFCHAMPION) · SCORE ${this.score}`,
+      46,
+      746
+    );
+
+    // Festive postage stamp on bottom right
+    octx.fillStyle = '#DC2626';
+    octx.fillRect(1122, 686, 74, 64);
+    octx.strokeStyle = '#FFF8F0';
+    octx.lineWidth = 3;
+    octx.strokeRect(1126, 690, 66, 56);
+    octx.fillStyle = '#FEF08A';
+    octx.font = 'bold 12px monospace';
+    octx.textAlign = 'center';
+    octx.fillText('NOEL', 1159, 714);
+    octx.fillText('2026', 1159, 732);
+    octx.textAlign = 'left';
+
+    return out.toDataURL('image/png');
+  }
+
   public returnToTitle(): void {
     this.heldKeys.clear();
     this.draggingItem = null;
+    this.fusePuzzleOpen = false;
+    this.snowmanModalOpen = false;
+    this.albumModalOpen = false;
+    this.pianoModalOpen = false;
+    this.sittingOnPiano = false;
+    this.pendingVictoryAfterFlash = false;
     this.setupTitleScene();
     this.state = 'TITLE_MENU';
     this.emitHud();
@@ -525,6 +1042,13 @@ export class ChristmasGameEngine {
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    ) {
+      return;
+    }
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
@@ -539,6 +1063,7 @@ export class ChristmasGameEngine {
     }
 
     if (this.state === 'TITLE_MENU') {
+      audioEngine.startMusic(false);
       if (code === 'Enter' || code === 'Space') {
         this.startNewGame('festive');
       }
@@ -557,17 +1082,33 @@ export class ChristmasGameEngine {
       return;
     }
 
-    if (this.state === 'PLAYING') {
+    if (this.state === 'PLAYING' || this.state === 'CELEBRATION') {
+      if (this.fusePuzzleOpen) {
+        if (code === 'Escape') this.closeFusePuzzle();
+        return;
+      }
+      if (this.snowmanModalOpen) {
+        if (code === 'Escape') this.closeSnowmanModal();
+        return;
+      }
+      if (this.albumModalOpen) {
+        if (code === 'Escape') this.closeAlbumModal();
+        return;
+      }
+      if (this.pianoModalOpen) {
+        if (code === 'Escape') this.closePianoModal();
+        return;
+      }
       if (code === 'Escape') {
         if (this.draggingItem) {
           this.draggingItem = null;
           this.emitHud();
-        } else {
+        } else if (this.state === 'PLAYING') {
           this.togglePause();
         }
         return;
       }
-      if (code === 'KeyR' && !e.repeat) {
+      if (code === 'KeyR' && !e.repeat && this.state === 'PLAYING') {
         this.rotateSelected();
         return;
       }
@@ -576,6 +1117,13 @@ export class ChristmasGameEngine {
         return;
       }
       this.heldKeys.add(code);
+    }
+
+    if (this.state === 'POSTCARD') {
+      if (code === 'ArrowLeft' || code === 'KeyA') this.nudgePostcardCamera(-12, 0, 0);
+      if (code === 'ArrowRight' || code === 'KeyD') this.nudgePostcardCamera(12, 0, 0);
+      if (code === 'ArrowUp' || code === 'KeyW') this.nudgePostcardCamera(0, -10, 0);
+      if (code === 'ArrowDown' || code === 'KeyS') this.nudgePostcardCamera(0, 10, 0);
     }
   };
 
@@ -594,14 +1142,58 @@ export class ChristmasGameEngine {
       this.skipSplash();
       return;
     }
-    if (this.state !== 'PLAYING') return;
+    if (this.state === 'TITLE_MENU') {
+      audioEngine.startMusic(false);
+      return;
+    }
+    if (
+      (this.state !== 'PLAYING' && this.state !== 'CELEBRATION') ||
+      this.fusePuzzleOpen ||
+      this.snowmanModalOpen ||
+      this.albumModalOpen ||
+      this.pianoModalOpen
+    ) {
+      return;
+    }
 
     const { x: wx, y: wy } = this.clientToWorld(e.clientX, e.clientY);
+
+    // In CELEBRATION mode (after all guests gather): clicking the Piano walks over, sits on the bench, and opens the WASD piano!
+    if (this.state === 'CELEBRATION') {
+      const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+      if (piano && Math.hypot(wx - piano.x, wy - (piano.y - 10)) < 28) {
+        if (Math.hypot(this.player.x - piano.x, this.player.y - piano.y) < 34) {
+          this.sitAtPianoAndOpen();
+        } else {
+          this.pendingAction = { kind: 'piano_sit' };
+          this.player.clickTarget = { x: piano.x, y: Math.min(HOUSE_BOUNDS.maxY, piano.y + 4) };
+        }
+        return;
+      }
+      this.pendingAction = null;
+      this.player.clickTarget = {
+        x: Math.max(14, Math.min(HOUSE_BOUNDS.maxX, wx)),
+        y: Math.max(106, Math.min(HOUSE_BOUNDS.maxY, wy)),
+      };
+      this.emitHud();
+      return;
+    }
 
     // If user already picked an item from the Build Dock, clicking inside house places it!
     if (this.draggingItem) {
       if (this.isPlacementValid(this.draggingItem.type, wx, wy)) {
         this.commitFurnitureDrop(this.draggingItem, wx, wy);
+      }
+      return;
+    }
+
+    // 0. Priority Check: Fuse Box when Power is Out (clickable even if something is near it!)
+    if (this.powerOut && Math.hypot(wx - FUSEBOX_POS.x, wy - 56) < 26) {
+      if (Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 44) {
+        this.openFusePuzzle();
+      } else {
+        this.pendingAction = { kind: 'fusebox' };
+        this.player.clickTarget = { x: FUSEBOX_POS.x + 12, y: 112 };
       }
       return;
     }
@@ -628,10 +1220,15 @@ export class ChristmasGameEngine {
     this.selectedUid = null;
     this.pendingAction = null;
 
-    // 2. Check Fuse Box (if powerOut)
-    if (this.powerOut && Math.hypot(wx - FUSEBOX_POS.x, wy - 62) < 24) {
-      this.pendingAction = { kind: 'fusebox' };
-      this.player.clickTarget = { x: FUSEBOX_POS.x + 12, y: 112 };
+    // 2. Check Grandma Rose if she has an Old Photo Album opportunity!
+    const grandma = this.guests.find((g) => g.id === 'grandma');
+    if (
+      grandma &&
+      this.albumChallenge &&
+      !this.albumCompleted &&
+      Math.hypot(wx - grandma.x, wy - (grandma.y - 10)) < 22
+    ) {
+      this.openAlbumModal();
       return;
     }
 
@@ -659,7 +1256,21 @@ export class ChristmasGameEngine {
       return;
     }
 
-    // 6. Check Firewood Woodpile outside
+    // 6. Check Custom Snowman / Rolling Snowball outside
+    if (Math.hypot(wx - this.customSnowman.x, wy - (this.customSnowman.y - 8)) < 22) {
+      this.pendingAction = { kind: 'snowman' };
+      this.player.clickTarget = { x: this.customSnowman.x + 12, y: this.customSnowman.y + 4 };
+      return;
+    }
+
+    // 6b. Check Snow Footprints & Old Family Sleigh
+    if (this.snowTracksActive && !this.sleighDiscovered && Math.hypot(wx - SLEIGH_POS.x, wy - SLEIGH_POS.y) < 28) {
+      this.pendingAction = { kind: 'sleigh_tracks' };
+      this.player.clickTarget = { x: SLEIGH_POS.x + 14, y: SLEIGH_POS.y };
+      return;
+    }
+
+    // 6c. Check Firewood Woodpile outside
     if (Math.hypot(wx - WOODPILE_POS.x, wy - WOODPILE_POS.y) < 28) {
       if (this.player.carrying.kind === 'log') {
         this.addToast(this.player.x, this.player.y - 26, 'Carry Firewood Inside to Fireplace!', '#FDE68A');
@@ -735,7 +1346,41 @@ export class ChristmasGameEngine {
     this.draggingItem = null;
     audioEngine.playServeJoy();
     this.spawnConfetti(x, y - 14, 10);
+
+    // Immediately invite an indoor NPC (or kid for toys!) to react & interact with the placed item!
+    this.inviteGuestToNewItem(item);
     this.emitHud();
+  }
+
+  private inviteGuestToNewItem(item: PlacedFurniture): void {
+    if (item.type === 'rug_red' || item.type === 'rug_green') return;
+    if (item.type === 'cat_bed') {
+      const cat = this.guests.find((g) => g.id === 'trouble_cat');
+      if (cat) {
+        cat.targetX = item.x;
+        cat.targetY = item.y + 1;
+        cat.bubble = 'heart';
+      }
+      return;
+    }
+    const indoorGuests = this.guests.filter(
+      (g) =>
+        g.arrived &&
+        g.id !== 'trouble_cat' &&
+        (g.id === 'grandma' || g.id === 'uncle' || g.x > DOOR_X)
+    );
+    const toyGuest =
+      (item.type === 'nutcracker' ||
+        item.type === 'snowman' ||
+        item.type === 'gift_pile' ||
+        item.type === 'train_set' ||
+        item.type === 'snowglobe_stand')
+        ? this.guests.find((g) => g.id === 'lily' && g.arrived) || indoorGuests[0]
+        : undefined;
+
+    const chosen = toyGuest || indoorGuests[Math.floor(Math.random() * indoorGuests.length)];
+    if (!chosen) return;
+    this.assignGuestToItem(chosen, item);
   }
 
   private findFurnitureAt(wx: number, wy: number): PlacedFurniture | null {
@@ -827,6 +1472,20 @@ export class ChristmasGameEngine {
       if (e.life <= 0) this.embers.splice(i, 1);
     }
 
+    // Snowballs thrown outside
+    for (let i = this.snowballs.length - 1; i >= 0; i--) {
+      const sb = this.snowballs[i];
+      sb.x += sb.vx * dt;
+      sb.y += sb.vy * dt;
+      sb.vz -= 98 * dt;
+      sb.z += sb.vz * dt;
+      sb.life -= dt;
+      if (sb.z <= 0 || sb.life <= 0) {
+        this.spawnSnowSplash(sb.x, sb.y);
+        this.snowballs.splice(i, 1);
+      }
+    }
+
     // Confetti
     for (let i = this.confetti.length - 1; i >= 0; i--) {
       const c = this.confetti[i];
@@ -845,10 +1504,21 @@ export class ChristmasGameEngine {
       if (toast.life <= 0) this.toasts.splice(i, 1);
     }
 
+    // Camera shutter flash decay
+    if (this.cameraFlash > 0) {
+      this.cameraFlash = Math.max(0, this.cameraFlash - dt * 2.2);
+      if (this.cameraFlash === 0 && this.pendingVictoryAfterFlash) {
+        this.pendingVictoryAfterFlash = false;
+        this.state = 'VICTORY';
+        this.emitHud();
+      }
+    }
+
     if (this.state === 'SPLASH') {
       this.splashTimer -= dt;
       if (this.splashTimer <= 0) {
         this.state = 'TITLE_MENU';
+        audioEngine.startMusic(true);
         this.emitHud();
       }
       return;
@@ -856,17 +1526,42 @@ export class ChristmasGameEngine {
 
     if (this.state === 'TITLE_MENU') {
       this.updateGuests(dt);
+      this.updateRoadPassersby(dt);
       return;
     }
 
     if (this.state === 'FINALE') {
       this.updateFinale(dt);
+      this.updateRoadPassersby(dt);
+      return;
+    }
+
+    if (this.state === 'CELEBRATION') {
+      this.updatePlayer(dt);
+      this.updateGuests(dt);
+      this.updateRoadPassersby(dt);
+      this.updateCatIfPresent(dt);
+      this.hudSyncTimer += dt;
+      if (this.hudSyncTimer >= 0.12) {
+        this.hudSyncTimer = 0;
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (this.state === 'POSTCARD') {
+      this.updateGuests(dt);
+      this.updateRoadPassersby(dt);
       return;
     }
 
     if (this.state !== 'PLAYING') return;
 
     this.updatePlayer(dt);
+    this.updateCustomSnowmanAndProps(dt);
+    this.updateGuests(dt);
+    this.updateRoadPassersby(dt);
+    this.updatePositiveOpportunities(dt);
     this.updateRandomEvents(dt);
     this.updateCatIfPresent(dt);
 
@@ -881,6 +1576,141 @@ export class ChristmasGameEngine {
     }
   }
 
+  private updateRoadPassersby(dt: number): void {
+    // Calm, sparse pedestrian traffic along the top snowy lane above the fence & trees (max 1 at a time)
+    if (this.roadPassersby.length === 0) {
+      this.nextPasserbyTimer -= dt;
+      if (this.nextPasserbyTimer <= 0) {
+        const archetypes: RoadPasserby['archetype'][] = ['dad', 'mom', 'uncle', 'grandma', 'maya'];
+        const pick = archetypes[Math.floor(Math.random() * archetypes.length)];
+        const dirX: -1 | 1 = Math.random() < 0.5 ? 1 : -1;
+        this.roadPassersby.push({
+          id: `passer_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          archetype: pick,
+          x: dirX === 1 ? -12 : 154,
+          y: 94 + Math.random() * 2,
+          dirX,
+          speed: 18 + Math.random() * 6,
+          walkPhase: 0,
+          carryingLantern: Math.random() < 0.55,
+          waved: false,
+        });
+        this.nextPasserbyTimer = 15 + Math.random() * 9;
+      }
+      return;
+    }
+
+    for (let i = this.roadPassersby.length - 1; i >= 0; i--) {
+      const rp = this.roadPassersby[i];
+      rp.x += rp.dirX * rp.speed * dt;
+      rp.walkPhase += dt * 4.2;
+      rp.waved = rp.x > 102 && rp.x < 134;
+      if ((rp.dirX === 1 && rp.x > 158) || (rp.dirX === -1 && rp.x < -16)) {
+        this.roadPassersby.splice(i, 1);
+      }
+    }
+  }
+
+  private updateCustomSnowmanAndProps(dt: number): void {
+    // 1. Auto-collect sparkling snowman props when walking over them in the yard
+    for (const p of this.snowmanProps) {
+      if (!p.collected && Math.hypot(this.player.x - p.x, this.player.y - p.y) < 16) {
+        this.collectSnowmanProp(p);
+      }
+    }
+
+    // 2. Roll the snowball across the snow when the player pushes it!
+    const cm = this.customSnowman;
+    if (!cm.built) {
+      const dist = Math.hypot(this.player.x - cm.x, this.player.y - cm.y);
+      const moving = Math.hypot(this.player.vx, this.player.vy) > 4;
+      if (dist < 17 && moving) {
+        const len = Math.max(1, Math.hypot(this.player.vx, this.player.vy));
+        const pushX = this.player.vx / len;
+        const pushY = this.player.vy / len;
+        cm.x = Math.max(22, Math.min(110, cm.x + pushX * 52 * dt));
+        cm.y = Math.max(174, Math.min(270, cm.y + pushY * 52 * dt));
+        this.advanceSnowballRoll(dt * 34);
+      }
+    }
+  }
+
+  private collectSnowmanProp(p: SnowmanPropPickup): void {
+    if (p.collected) return;
+    p.collected = true;
+    const cm = this.customSnowman;
+    if (p.kind === 'hat') {
+      const val = p.value as SnowmanHat;
+      if (!cm.unlockedHats.includes(val)) cm.unlockedHats.push(val);
+      if (cm.built) cm.hat = val;
+    } else if (p.kind === 'nose') {
+      const val = p.value as SnowmanNose;
+      if (!cm.unlockedNoses.includes(val)) cm.unlockedNoses.push(val);
+      if (cm.built) cm.nose = val;
+    } else {
+      const val = p.value as SnowmanScarf;
+      if (!cm.unlockedScarfs.includes(val)) cm.unlockedScarfs.push(val);
+      if (cm.built) cm.scarf = val;
+    }
+    this.score += 50;
+    audioEngine.playBell();
+    this.spawnConfetti(p.x, p.y - 6, 10);
+    this.addToast(p.x, p.y - 16, `Found ${p.label}!`, '#FEF08A');
+    this.emitHud();
+  }
+
+  private advanceSnowballRoll(amount: number): void {
+    const cm = this.customSnowman;
+    if (cm.built) return;
+    cm.rollProgress = Math.min(100, cm.rollProgress + amount);
+    if (Math.random() < 0.25) {
+      this.spawnSnowSplash(cm.x, cm.y);
+    }
+    if (cm.rollProgress >= 100) {
+      cm.built = true;
+      this.score += 120;
+      audioEngine.playServeJoy();
+      this.spawnConfetti(cm.x, cm.y - 16, 20);
+      this.addToast(cm.x, cm.y - 24, 'Snowman Built! Click to Style!', '#BAE6FD');
+      this.emitHud();
+    }
+  }
+
+  private updatePositiveOpportunities(dt: number): void {
+    if (this.positiveOpportunity !== 'none') return;
+    this.nextPositiveTimer -= dt;
+    if (this.nextPositiveTimer > 0) return;
+
+    this.nextPositiveTimer = 26;
+
+    if (!this.sleighDiscovered && !this.snowTracksActive) {
+      this.snowTracksActive = true;
+      this.positiveOpportunity = 'snow_tracks_sleigh';
+      audioEngine.playBell();
+      this.addToast(78, 178, 'Fresh Footprints in the Snow!', '#BAE6FD');
+      this.emitHud();
+      return;
+    }
+
+    if (!this.albumCompleted && !this.albumChallenge) {
+      const idx = Math.floor(Math.random() * ALBUM_CHALLENGES.length);
+      this.albumChallenge = ALBUM_CHALLENGES[idx];
+      this.positiveOpportunity = 'grandma_album';
+      const grandma = this.guests.find((g) => g.id === 'grandma');
+      if (grandma) {
+        grandma.bubble = 'album';
+      }
+      audioEngine.playBell();
+      this.addToast(
+        grandma ? grandma.x : 240,
+        (grandma ? grandma.y : 146) - 26,
+        'Grandma Found an Old Photo Album!',
+        '#FEF08A'
+      );
+      this.emitHud();
+    }
+  }
+
   private updateRandomEvents(dt: number): void {
     // Only trigger fun random events while playing and no event currently active
     if (this.powerOut || this.treeMessed || this.brokenLight) return;
@@ -888,7 +1718,7 @@ export class ChristmasGameEngine {
     this.nextEventTimer -= dt;
     if (this.nextEventTimer > 0) return;
 
-    this.nextEventTimer = this.mode === 'festive' ? 24 : 36;
+    this.nextEventTimer = this.mode === 'festive' ? 28 : 42;
 
     const hasTree = this.furniture.some((f) => f.type === 'tree' && f.placed);
     const pool: RandomEventKind[] = ['power_out', 'broken_light'];
@@ -961,6 +1791,11 @@ export class ChristmasGameEngine {
   }
 
   private updatePlayer(dt: number): void {
+    if (this.fusePuzzleOpen || this.pianoModalOpen || this.sittingOnPiano) {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      return;
+    }
     const isOutside = this.player.x < DOOR_X;
     const speed = isOutside ? 80 : 104;
 
@@ -1046,22 +1881,23 @@ export class ChristmasGameEngine {
     // Move player to tree circle
     this.updatePlayer(dt);
 
-    // 2. Spawn guests one-by-one walking in through the door!
-    if (this.guestSpawnIndex < this.guests.length) {
+    // 2. Spawn remaining guests one-by-one walking in through the door!
+    const nextUnarrived = this.guests.find((g) => !g.arrived && g.id !== 'trouble_cat');
+    if (nextUnarrived) {
       this.guestSpawnTimer -= dt;
       if (this.guestSpawnTimer <= 0) {
-        const g = this.guests[this.guestSpawnIndex];
-        g.arrived = true;
-        g.x = 110;
-        g.y = DOOR_Y;
+        nextUnarrived.arrived = true;
+        nextUnarrived.x = 110;
+        nextUnarrived.y = DOOR_Y;
         const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
         const tx = tree ? tree.x : 440;
         const ty = tree ? tree.y : 176;
-        g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * 42));
-        g.targetY = Math.max(122, Math.min(270, ty + Math.sin(g.orbitAngle) * 30));
+        nextUnarrived.activity = 'finale_tree';
+        nextUnarrived.targetX = Math.max(200, Math.min(510, tx + Math.cos(nextUnarrived.orbitAngle) * 42));
+        nextUnarrived.targetY = Math.max(122, Math.min(270, ty + Math.sin(nextUnarrived.orbitAngle) * 30));
         this.doorOpenTimer = 0.8;
         audioEngine.playBell();
-        this.addToast(132, 128, `${g.name} Arrived!`, '#FFF8F6');
+        this.addToast(132, 128, `${nextUnarrived.name} Arrived!`, '#FFF8F6');
         this.guestSpawnIndex++;
         this.guestSpawnTimer = 1.05;
         this.emitHud();
@@ -1072,7 +1908,10 @@ export class ChristmasGameEngine {
 
     // 3. Once all guests have entered, open presents & celebrate!
     this.finaleStageTimer += dt;
-    if (this.guestSpawnIndex >= this.guests.length && this.finaleStageTimer > 6.8 && !this.giftsOpened) {
+    const allHumansArrived = this.guests
+      .filter((g) => g.id !== 'trouble_cat')
+      .every((g) => g.arrived);
+    if (allHumansArrived && this.finaleStageTimer > 6.8 && !this.giftsOpened) {
       this.giftsOpened = true;
       audioEngine.playDayComplete();
       const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
@@ -1083,26 +1922,221 @@ export class ChristmasGameEngine {
       this.emitHud();
     }
 
-    if (this.giftsOpened && this.finaleStageTimer > 11.0) {
-      this.state = 'VICTORY';
+    if (this.giftsOpened && this.finaleStageTimer > 8.6) {
+      this.state = 'CELEBRATION';
+      this.targetCamZoom = 0.94;
+      this.targetCamX = WORLD_W / 2 - 4;
+      this.targetCamY = WORLD_H / 2;
+      const hasPiano = this.furniture.some((f) => f.type === 'piano' && f.placed);
+      audioEngine.playBell();
+      this.addToast(
+        WORLD_W / 2,
+        74,
+        hasPiano
+          ? 'Everyone Gathered! Sit at the Piano to Play or Snap Postcard!'
+          : 'Everyone Gathered! Snap Your Christmas Postcard!',
+        '#FEF08A'
+      );
       this.emitHud();
     }
   }
 
+  private isTreatTable(type: PlaceableType): boolean {
+    return (
+      type === 'cookie_table' ||
+      type === 'table' ||
+      type === 'dinner_roast' ||
+      type === 'punch_table' ||
+      type === 'gingerbread' ||
+      type === 'cocoa_cart'
+    );
+  }
+
+  private throwSnowball(from: GuestNPC, targetX: number, targetY: number): void {
+    const dx = targetX - from.x;
+    const dy = targetY - from.y;
+    const dist = Math.max(16, Math.hypot(dx, dy));
+    const flightTime = Math.min(0.85, Math.max(0.38, dist / 95));
+    this.snowballs.push({
+      x: from.x + (dx >= 0 ? 5 : -5),
+      y: from.y - 10,
+      vx: dx / flightTime,
+      vy: (dy + 10) / flightTime,
+      z: 10,
+      vz: 0.5 * 98 * flightTime - 10 / flightTime,
+      life: flightTime + 0.08,
+    });
+  }
+
+  private isToyItem(type: PlaceableType): boolean {
+    return (
+      type === 'nutcracker' ||
+      type === 'snowman' ||
+      type === 'gift_pile' ||
+      type === 'candy_cane' ||
+      type === 'train_set' ||
+      type === 'snowglobe_stand'
+    );
+  }
+
+  private assignGuestToItem(g: GuestNPC, item: PlacedFurniture): void {
+    g.targetUid = item.uid;
+    if (this.isTreatTable(item.type)) {
+      const cookMode = item.type === 'cocoa_cart' || item.type === 'gingerbread' || Math.random() < 0.35;
+      const side = Math.random() < 0.5 ? -16 : 16;
+      g.activity = cookMode ? 'cook_treat' : 'eat_cookie';
+      g.targetX = Math.max(HOUSE_BOUNDS.minX + 8, Math.min(HOUSE_BOUNDS.maxX - 8, item.x + side));
+      g.targetY = Math.max(HOUSE_BOUNDS.minY + 12, Math.min(HOUSE_BOUNDS.maxY - 6, item.y + 8));
+      g.stateTimer = 3.2;
+      return;
+    }
+    if (
+      item.type === 'sofa' ||
+      item.type === 'armchair' ||
+      item.type === 'chair' ||
+      item.type === 'hearth_bench'
+    ) {
+      g.activity = 'sit_furniture';
+      g.targetX = item.x;
+      g.targetY = Math.min(HOUSE_BOUNDS.maxY - 4, item.y + 2);
+      g.stateTimer = 3.6;
+      return;
+    }
+    if (this.isToyItem(item.type)) {
+      g.activity = 'play_toy';
+      g.targetX = Math.max(HOUSE_BOUNDS.minX + 8, Math.min(HOUSE_BOUNDS.maxX - 8, item.x + (Math.random() < 0.5 ? -14 : 14)));
+      g.targetY = Math.min(HOUSE_BOUNDS.maxY - 4, item.y + 6);
+      g.stateTimer = 3.4;
+      return;
+    }
+    if (item.type === 'piano' || item.type === 'record_player') {
+      g.activity = 'play_piano';
+      g.targetX = item.x;
+      g.targetY = Math.min(HOUSE_BOUNDS.maxY - 4, item.y + 10);
+      g.stateTimer = 3.4;
+      return;
+    }
+    g.activity = 'tree_chat';
+    g.targetX = Math.max(HOUSE_BOUNDS.minX + 10, Math.min(HOUSE_BOUNDS.maxX - 10, item.x + (Math.random() < 0.5 ? -18 : 18)));
+    g.targetY = Math.min(HOUSE_BOUNDS.maxY - 4, item.y + 12);
+    g.stateTimer = 3.2;
+  }
+
+  private pickNextGuestGoal(g: GuestNPC, tx: number, ty: number): void {
+    const placed = this.furniture.filter((f) => f.placed);
+    const treatItems = placed.filter((f) => this.isTreatTable(f.type));
+    const toyItems = placed.filter((f) => this.isToyItem(f.type));
+
+    // In PLAYING mode, Lily & Maya play outside in the snow until chores are ready (unless invited to a toy!)
+    const isSnowPlayer =
+      this.state === 'PLAYING' &&
+      (g.id === 'lily' || g.id === 'maya') &&
+      !this.isReadyForParty();
+
+    if (isSnowPlayer) {
+      g.activity = 'snow_play';
+      const mate = this.guests.find(
+        (other) => other.id !== g.id && other.arrived && other.x < DOOR_X
+      );
+      if (Math.random() < 0.55) {
+        if (Math.random() < 0.28) {
+          g.targetX = Math.min(104, this.customSnowman.x + 14);
+          g.targetY = Math.min(268, this.customSnowman.y + 6);
+        } else {
+          g.targetX = 24 + Math.random() * 76;
+          g.targetY = 188 + Math.random() * 78;
+        }
+        g.bubble = 'snow';
+        g.stateTimer = 1.6 + Math.random() * 1.4;
+      } else {
+        const aimX = mate ? mate.x : this.customSnowman.x;
+        const aimY = mate ? mate.y : this.customSnowman.y;
+        g.facing = aimX >= g.x ? 1 : -1;
+        g.pose = 'snowball';
+        g.bubble = 'snow';
+        this.throwSnowball(g, aimX, aimY);
+        g.stateTimer = 2.0 + Math.random() * 1.4;
+      }
+      return;
+    }
+
+    // Indoor / Finale interactions with placed dining tables, toys, seats, piano, fireplace & tree
+    const roll = Math.random();
+    if (treatItems.length > 0 && roll < 0.42) {
+      const table = treatItems[Math.floor(Math.random() * treatItems.length)];
+      this.assignGuestToItem(g, table);
+      return;
+    }
+
+    if (toyItems.length > 0 && roll < 0.58) {
+      const toy = toyItems[Math.floor(Math.random() * toyItems.length)];
+      this.assignGuestToItem(g, toy);
+      return;
+    }
+
+    const seats = placed.filter(
+      (f) =>
+        f.type === 'sofa' ||
+        f.type === 'armchair' ||
+        f.type === 'chair' ||
+        f.type === 'hearth_bench'
+    );
+    if (seats.length > 0 && roll < 0.76) {
+      const seat = seats[Math.floor(Math.random() * seats.length)];
+      this.assignGuestToItem(g, seat);
+      return;
+    }
+
+    const piano = placed.find((f) => f.type === 'piano' || f.type === 'record_player');
+    if (piano && roll < 0.87) {
+      this.assignGuestToItem(g, piano);
+      return;
+    }
+
+    if (this.fireplaceLit && roll < 0.94) {
+      g.activity = 'warm_fire';
+      g.targetUid = undefined;
+      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 32;
+      g.targetY = 122 + Math.random() * 12;
+      g.stateTimer = 3.0 + Math.random() * 1.8;
+      return;
+    }
+
+    // Default: gather around Christmas tree if placed, or cabin center
+    g.activity = 'tree_chat';
+    g.targetUid = undefined;
+    g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * 40));
+    g.targetY = Math.max(122, Math.min(266, ty + Math.sin(g.orbitAngle) * 28));
+    g.stateTimer = 3.0 + Math.random() * 2.2;
+  }
+
   private updateGuests(dt: number): void {
     const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
-    const tx = tree ? tree.x : 450;
-    const ty = tree ? tree.y : 170;
+    const tx = tree ? tree.x : 300;
+    const ty = tree ? tree.y : 184;
 
     for (const g of this.guests) {
-      if (!g.arrived) continue;
-      if (Math.abs(g.x - DOOR_X) < 12) {
+      if (!g.arrived || g.id === 'trouble_cat') continue;
+
+      // Route safely through doorway if crossing between outside yard and cabin interior
+      let moveX = g.targetX;
+      let moveY = g.targetY;
+      const crossingDoorway =
+        (g.x < DOOR_X + 4 && g.targetX > DOOR_X + 6) ||
+        (g.x > DOOR_X - 4 && g.targetX < DOOR_X - 6);
+      if (crossingDoorway && (g.y < 138 || g.y > 166)) {
+        moveX = DOOR_X;
+        moveY = DOOR_Y;
+      }
+
+      if (Math.abs(g.x - DOOR_X) < 14) {
         this.doorOpenTimer = Math.max(this.doorOpenTimer, 0.45);
       }
 
-      const dx = g.targetX - g.x;
-      const dy = g.targetY - g.y;
+      const dx = moveX - g.x;
+      const dy = moveY - g.y;
       const dist = Math.hypot(dx, dy);
+
       if (dist > 3) {
         g.x += (dx / dist) * 54 * dt;
         g.y += (dy / dist) * 54 * dt;
@@ -1110,13 +2144,101 @@ export class ChristmasGameEngine {
         g.facing = dx >= 0 ? 1 : -1;
         g.pose = 'walk';
       } else {
-        g.facing = g.x < tx ? 1 : -1;
+        // Arrived at target! Perform contextual interaction
+        if (g.activity === 'eat_cookie' && g.targetUid) {
+          const item = this.furniture.find((f) => f.uid === g.targetUid && f.placed);
+          if (item) {
+            g.facing = item.x >= g.x ? 1 : -1;
+            g.pose = item.type === 'cocoa_cart' ? 'cocoa' : 'eat';
+            g.bubble = item.type === 'cocoa_cart' ? 'cocoa' : 'cookie';
+            if (
+              (item.type === 'cookie_table' ||
+                item.type === 'table' ||
+                item.type === 'punch_table') &&
+              (item.cookiesLeft ?? item.maxCookies ?? 6) > 0
+            ) {
+              const cur = item.cookiesLeft ?? item.maxCookies ?? 6;
+              item.cookiesLeft = Math.max(0, cur - 1);
+              if (this.state === 'PLAYING' || this.state === 'FINALE') {
+                this.score += 15;
+                this.spawnConfetti(item.x, item.y - 8, 4);
+                this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} ate a cookie!`, '#FDE68A');
+              }
+            }
+          }
+          g.activity = 'eating_wait';
+        } else if (g.activity === 'cook_treat' && g.targetUid) {
+          const item = this.furniture.find((f) => f.uid === g.targetUid && f.placed);
+          if (item) {
+            g.facing = item.x >= g.x ? 1 : -1;
+            g.pose = 'cook';
+            g.bubble = item.type === 'cocoa_cart' ? 'cocoa' : 'cookie';
+            if (
+              (item.type === 'cookie_table' ||
+                item.type === 'table' ||
+                item.type === 'punch_table') &&
+              item.maxCookies !== undefined &&
+              (item.cookiesLeft ?? 0) < item.maxCookies
+            ) {
+              item.cookiesLeft = Math.min(item.maxCookies, (item.cookiesLeft ?? 0) + 1);
+            }
+            if (this.state === 'PLAYING') {
+              this.score += 10;
+              this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} prepared treats!`, '#FEF08A');
+            }
+          }
+          g.activity = 'waiting';
+        } else if (g.activity === 'play_toy' && g.targetUid) {
+          const item = this.furniture.find((f) => f.uid === g.targetUid && f.placed);
+          if (item) {
+            g.facing = item.x >= g.x ? 1 : -1;
+            g.pose = 'play_toy';
+            g.bubble = 'toy';
+            if (this.state === 'PLAYING') {
+              this.score += 10;
+              this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} played with ${item.label}!`, '#BAE6FD');
+            }
+          }
+          g.activity = 'waiting';
+        } else if (g.activity === 'sit_furniture' && g.targetUid) {
+          g.pose = 'sit';
+          g.bubble = Math.random() < 0.5 ? 'heart' : 'cocoa';
+          g.activity = 'waiting';
+        } else if (g.activity === 'play_piano') {
+          g.facing = -1;
+          g.pose = 'cheer';
+          g.bubble = 'music';
+          g.activity = 'waiting';
+        } else if (g.activity === 'warm_fire') {
+          g.facing = FIREPLACE_POS.x >= g.x ? 1 : -1;
+          g.pose = 'cocoa';
+          g.bubble = 'heart';
+          g.activity = 'waiting';
+        } else if (g.activity === 'snow_play') {
+          g.facing = g.x < 60 ? 1 : -1;
+          if (g.pose === 'walk') {
+            g.pose = 'cheer';
+          }
+          g.bubble = 'snow';
+        } else {
+          g.facing = g.x < tx ? 1 : -1;
+          if (g.pose === 'walk') {
+            const poses: GuestNPC['pose'][] = ['cheer', 'cocoa', 'wave'];
+            g.pose = poses[Math.floor(Math.random() * poses.length)];
+            g.bubble =
+              g.id === 'grandma' && this.albumChallenge && !this.albumCompleted
+                ? 'album'
+                : this.giftsOpened
+                ? 'gift'
+                : Math.random() < 0.5
+                ? 'heart'
+                : 'tree';
+          }
+        }
+
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) {
-          g.stateTimer = 3.5 + Math.random() * 3;
-          const poses: GuestNPC['pose'][] = ['cheer', 'cocoa', 'wave', 'idle'];
-          g.pose = poses[Math.floor(Math.random() * poses.length)];
-          g.bubble = this.giftsOpened ? 'gift' : Math.random() < 0.5 ? 'heart' : 'tree';
+          this.pickNextGuestGoal(g, tx, ty);
         }
       }
     }
@@ -1129,11 +2251,7 @@ export class ChristmasGameEngine {
     }
     const act = this.pendingAction;
     if (act.kind === 'fusebox' && this.powerOut) {
-      this.powerOut = false;
-      this.score += 80;
-      audioEngine.playServeJoy();
-      this.addToast(FUSEBOX_POS.x + 20, 74, 'Power Restored!', '#4ADE80');
-      this.emitHud();
+      this.openFusePuzzle();
     } else if (act.kind === 'broken_light' && this.brokenLight) {
       this.brokenLight = false;
       this.score += 80;
@@ -1152,6 +2270,19 @@ export class ChristmasGameEngine {
       audioEngine.playServeJoy();
       this.addToast(this.player.x, 56, 'Windows Decorated!', '#FFF8F6');
       this.emitHud();
+    } else if (act.kind === 'sleigh_tracks' && this.snowTracksActive && !this.sleighDiscovered) {
+      this.discoverFamilySleigh();
+    } else if (act.kind === 'snowman') {
+      if (this.customSnowman.built) {
+        this.openSnowmanModal();
+      } else {
+        this.advanceSnowballRoll(26);
+        audioEngine.playPickup();
+      }
+    } else if (act.kind === 'grandma_album') {
+      this.openAlbumModal();
+    } else if (act.kind === 'piano_sit') {
+      this.sitAtPianoAndOpen();
     } else if (act.kind === 'woodpile' && this.player.carrying.kind === 'none') {
       this.player.carrying = { kind: 'log' };
       audioEngine.playPickup();
@@ -1162,16 +2293,41 @@ export class ChristmasGameEngine {
     }
   }
 
-  public triggerInteract(): void {
-    if (this.state !== 'PLAYING') return;
+  private discoverFamilySleigh(): void {
+    if (this.sleighDiscovered) return;
+    this.sleighDiscovered = true;
+    this.snowTracksActive = false;
+    if (this.positiveOpportunity === 'snow_tracks_sleigh') {
+      this.positiveOpportunity = 'none';
+    }
+    this.score += 150;
+    audioEngine.playDayComplete();
+    this.spawnConfetti(SLEIGH_POS.x, SLEIGH_POS.y - 10, 24);
+    this.addToast(SLEIGH_POS.x + 14, SLEIGH_POS.y - 22, 'Found Old Family Sleigh! +150', '#FEF08A');
+    this.emitHud();
+  }
 
-    // 1. Fix Power Outage if near Fuse Box
-    if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 34) {
-      this.powerOut = false;
-      this.score += 80;
-      audioEngine.playServeJoy();
-      this.addToast(FUSEBOX_POS.x + 22, 74, 'Power Restored!', '#4ADE80');
-      this.emitHud();
+  public triggerInteract(): void {
+    if (
+      (this.state !== 'PLAYING' && this.state !== 'CELEBRATION') ||
+      this.fusePuzzleOpen ||
+      this.pianoModalOpen
+    ) {
+      return;
+    }
+
+    // In CELEBRATION, Space near the placed Piano sits on the bench & opens the WASD piano sheet!
+    if (this.state === 'CELEBRATION') {
+      const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+      if (piano && Math.hypot(this.player.x - piano.x, this.player.y - piano.y) < 40) {
+        this.sitAtPianoAndOpen();
+      }
+      return;
+    }
+
+    // 1. Open Fuse Box Wire Repair Mini-Game if near Fuse Box
+    if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 42) {
+      this.openFusePuzzle();
       return;
     }
 
@@ -1210,6 +2366,12 @@ export class ChristmasGameEngine {
       if (crate) {
         crate.status = 'opened';
         crate.unlocks.forEach((u, idx) => {
+          const maxCookies =
+            u.type === 'cookie_table'
+              ? 8
+              : u.type === 'table' || u.type === 'punch_table'
+              ? 6
+              : undefined;
           this.furniture.push({
             uid: `${crate.id}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
             type: u.type,
@@ -1218,6 +2380,9 @@ export class ChristmasGameEngine {
             y: 170,
             rotation: 0,
             placed: false, // Appears in Build Dock ready to drag & place anywhere!
+            ...(maxCookies !== undefined
+              ? { cookiesLeft: maxCookies, maxCookies }
+              : {}),
           });
         });
         this.score += 120;
@@ -1284,6 +2449,35 @@ export class ChristmasGameEngine {
       return;
     }
 
+    // 8b. Follow Snow Footprints to Old Family Sleigh!
+    if (this.snowTracksActive && !this.sleighDiscovered && Math.hypot(this.player.x - SLEIGH_POS.x, this.player.y - SLEIGH_POS.y) < 34) {
+      this.discoverFamilySleigh();
+      return;
+    }
+
+    // 8c. Custom Snowman (Roll or Style!)
+    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 28) {
+      if (this.customSnowman.built) {
+        this.openSnowmanModal();
+      } else {
+        this.advanceSnowballRoll(26);
+        audioEngine.playPickup();
+      }
+      return;
+    }
+
+    // 8d. Grandma's Old Photo Album
+    const grandma = this.guests.find((g) => g.id === 'grandma');
+    if (
+      grandma &&
+      this.albumChallenge &&
+      !this.albumCompleted &&
+      Math.hypot(this.player.x - grandma.x, this.player.y - grandma.y) < 32
+    ) {
+      this.openAlbumModal();
+      return;
+    }
+
     // 9. Pick up Crate in Snow
     if (this.player.carrying.kind === 'none') {
       for (const c of this.crates) {
@@ -1299,7 +2493,26 @@ export class ChristmasGameEngine {
         }
       }
 
-      // 10. Pick up Firewood from porch woodpile
+      // 10. Refill empty or low Cookie / Punch Tables
+      for (const f of this.furniture) {
+        if (
+          f.placed &&
+          (f.type === 'cookie_table' || f.type === 'table' || f.type === 'punch_table') &&
+          (f.cookiesLeft ?? f.maxCookies ?? 6) < (f.maxCookies ?? 6) &&
+          Math.hypot(this.player.x - f.x, this.player.y - f.y) < 34
+        ) {
+          const maxC = f.maxCookies ?? (f.type === 'cookie_table' ? 8 : 6);
+          f.cookiesLeft = maxC;
+          this.score += 45;
+          audioEngine.playServeJoy();
+          this.spawnConfetti(f.x, f.y - 10, 12);
+          this.addToast(f.x, f.y - 24, 'Fresh Cookies & Treats Baked!', '#FEF08A');
+          this.emitHud();
+          return;
+        }
+      }
+
+      // 11. Pick up Firewood from porch woodpile
       if (Math.hypot(this.player.x - WOODPILE_POS.x, this.player.y - WOODPILE_POS.y) < 36) {
         this.player.carrying = { kind: 'log' };
         audioEngine.playPickup();
@@ -1316,16 +2529,26 @@ export class ChristmasGameEngine {
     const giftsNearTree = Boolean(
       tree && gifts.some((g) => Math.hypot(g.x - tree.x, g.y - tree.y) < 68)
     );
-    const hasTable = placed.some((f) => f.type === 'table');
+    const hasTable = placed.some(
+      (f) =>
+        f.type === 'table' ||
+        f.type === 'dinner_roast' ||
+        f.type === 'cookie_table' ||
+        f.type === 'punch_table'
+    );
     const hasSeating = placed.some(
-      (f) => f.type === 'chair' || f.type === 'sofa' || f.type === 'armchair'
+      (f) =>
+        f.type === 'chair' ||
+        f.type === 'sofa' ||
+        f.type === 'armchair' ||
+        f.type === 'hearth_bench'
     );
 
     return {
       furnitureMoved: this.furnitureMovedCount >= 2,
       treePlaced: Boolean(tree),
       stockingsHung: this.stockingsHung,
-      lightsChosen: this.lightsChosen,
+      lightsChosen: true,
       windowsDecorated: this.windowsDecorated,
       fireplaceLit: this.fireplaceLit,
       giftsUnderTree: giftsNearTree || gifts.length > 0,
@@ -1349,6 +2572,13 @@ export class ChristmasGameEngine {
   }
 
   private getNearbyPrompt(): string | null {
+    if (this.state === 'CELEBRATION') {
+      const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+      if (piano && Math.hypot(this.player.x - piano.x, this.player.y - piano.y) < 40) {
+        return 'Space / Click · Sit at Piano & Play Melody!';
+      }
+      return null;
+    }
     if (this.draggingItem) {
       return 'Click Inside Cabin to Place · R to Rotate · Esc Cancel';
     }
@@ -1387,6 +2617,23 @@ export class ChristmasGameEngine {
     if (!this.secretCrateFound && Math.hypot(this.player.x - SECRET_MOUND_POS.x, this.player.y - SECRET_MOUND_POS.y) < 30) {
       return 'Space · Dig Hidden Crate in Snow!';
     }
+    if (this.snowTracksActive && !this.sleighDiscovered && Math.hypot(this.player.x - SLEIGH_POS.x, this.player.y - SLEIGH_POS.y) < 34) {
+      return 'Space / Click · Uncover Old Family Sleigh!';
+    }
+    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 28) {
+      return this.customSnowman.built
+        ? 'Space / Click · Style Your Custom Snowman!'
+        : `Push or Press Space · Roll Snowball (${Math.round(this.customSnowman.rollProgress)}%)`;
+    }
+    const grandma = this.guests.find((g) => g.id === 'grandma');
+    if (
+      grandma &&
+      this.albumChallenge &&
+      !this.albumCompleted &&
+      Math.hypot(this.player.x - grandma.x, this.player.y - grandma.y) < 32
+    ) {
+      return 'Space / Click · View Grandma’s Photo Album!';
+    }
     for (const c of this.crates) {
       if (c.status === 'outside' && (c.discovered ?? true)) {
         if (Math.hypot(this.player.x - c.x, this.player.y - c.y) < 28) {
@@ -1394,10 +2641,35 @@ export class ChristmasGameEngine {
         }
       }
     }
+    for (const f of this.furniture) {
+      if (
+        f.placed &&
+        (f.type === 'cookie_table' || f.type === 'table' || f.type === 'punch_table') &&
+        (f.cookiesLeft ?? f.maxCookies ?? 6) < (f.maxCookies ?? 6) &&
+        Math.hypot(this.player.x - f.x, this.player.y - f.y) < 34
+      ) {
+        return 'Space · Refill Fresh Cookies & Treats!';
+      }
+    }
     if (Math.hypot(this.player.x - WOODPILE_POS.x, this.player.y - WOODPILE_POS.y) < 36) {
       return 'Space / Click · Grab Firewood Logs';
     }
     return null;
+  }
+
+  private spawnSnowSplash(x: number, y: number): void {
+    const colors = ['#FFFFFF', '#E0F2FE', '#BAE6FD'];
+    for (let i = 0; i < 4; i++) {
+      this.confetti.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 34,
+        vy: -(12 + Math.random() * 20),
+        life: 0.32 + Math.random() * 0.2,
+        color: colors[i % colors.length],
+        size: 1,
+      });
+    }
   }
 
   private spawnConfetti(x: number, y: number, count: number): void {
@@ -1447,8 +2719,27 @@ export class ChristmasGameEngine {
       furniture: this.furniture,
       crates: this.crates,
       guests: this.guests,
+      roadPassersby: this.roadPassersby,
       player: this.player,
+      playerPoseOverride:
+        this.state === 'POSTCARD'
+          ? 'camera'
+          : this.sittingOnPiano
+          ? 'sit'
+          : undefined,
+      pianoPlayBeacon:
+        this.state === 'CELEBRATION' && !this.pianoCompleted && !this.pianoModalOpen,
+      customSnowman: this.customSnowman,
+      snowmanProps: this.snowmanProps,
+      snowTracksActive: this.snowTracksActive,
+      sleighDiscovered: this.sleighDiscovered,
+      postcardFilter:
+        this.state === 'POSTCARD' || (this.state === 'VICTORY' && this.cameraFlash > 0)
+          ? this.postcardFilter
+          : null,
+      cameraFlash: this.cameraFlash,
       snowflakes: this.snowflakes,
+      snowballs: this.snowballs,
       embers: this.embers,
       confetti: this.confetti,
       toasts: this.toasts,
@@ -1489,6 +2780,21 @@ export class ChristmasGameEngine {
       treeMessed: this.treeMessed,
       brokenLight: this.brokenLight,
       activeEvent,
+      positiveOpportunity: this.positiveOpportunity,
+      sleighDiscovered: this.sleighDiscovered,
+      albumChallenge: this.albumChallenge,
+      albumCompleted: this.albumCompleted,
+      albumMatched: this.isAlbumMatched(),
+      albumModalOpen: this.albumModalOpen,
+      customSnowman: {
+        ...this.customSnowman,
+        unlockedHats: [...this.customSnowman.unlockedHats],
+        unlockedNoses: [...this.customSnowman.unlockedNoses],
+        unlockedScarfs: [...this.customSnowman.unlockedScarfs],
+      },
+      snowmanModalOpen: this.snowmanModalOpen,
+      postcardFilter: this.postcardFilter,
+      postcardCaption: this.postcardCaption,
       secretCrateFound: this.secretCrateFound,
       cratesOutside: this.crates.filter((cr) => cr.status === 'outside').length,
       totalCrates: this.crates.length,
@@ -1499,15 +2805,22 @@ export class ChristmasGameEngine {
       carryingLabel,
       carryingKind: c.kind,
       playerInside: this.player.x > DOOR_X + 6,
-      nearbyPrompt: this.state === 'PLAYING' ? this.getNearbyPrompt() : null,
+      nearbyPrompt:
+        this.state === 'PLAYING' || this.state === 'CELEBRATION'
+          ? this.getNearbyPrompt()
+          : null,
       checklist: this.getChecklist(),
       readyForParty: this.isReadyForParty(),
+      hasPianoPlaced: this.furniture.some((f) => f.type === 'piano' && f.placed),
+      pianoModalOpen: this.pianoModalOpen,
+      pianoCompleted: this.pianoCompleted,
       guestsArrived: this.guests.filter((g) => g.arrived).length,
       totalGuests: this.guests.length,
       giftsOpened: this.giftsOpened,
       score: this.score,
       muted: audioEngine.isMuted(),
       musicOn: audioEngine.isMusicEnabled(),
+      fusePuzzleOpen: this.fusePuzzleOpen,
     });
   }
 }

@@ -4,11 +4,54 @@ export type GameState =
   | 'PLAYING'
   | 'PAUSED'
   | 'FINALE'
+  | 'CELEBRATION'
+  | 'POSTCARD'
   | 'VICTORY';
 
 export type GameMode = 'festive' | 'cozy';
 
 export type LightColorTheme = 'warm_gold' | 'red_white' | 'rainbow' | 'ice_blue';
+
+export type PostcardFilter = 'warm_memory' | 'vintage_sepia' | 'golden_film' | 'crisp_night';
+
+export type SnowmanHat = 'none' | 'tilted_tophat' | 'cozy_beanie';
+export type SnowmanNose = 'carrot' | 'candy_cane';
+export type SnowmanScarf = 'none' | 'classic' | 'extra_long';
+
+export interface CustomSnowmanState {
+  x: number;
+  y: number;
+  rollProgress: number; // 0..100
+  built: boolean;
+  hat: SnowmanHat;
+  nose: SnowmanNose;
+  scarf: SnowmanScarf;
+  unlockedHats: SnowmanHat[];
+  unlockedNoses: SnowmanNose[];
+  unlockedScarfs: SnowmanScarf[];
+}
+
+export interface SnowmanPropPickup {
+  id: string;
+  label: string;
+  kind: 'hat' | 'nose' | 'scarf';
+  value: SnowmanHat | SnowmanNose | SnowmanScarf;
+  x: number;
+  y: number;
+  collected: boolean;
+}
+
+export type PositiveOpportunityKind = 'none' | 'snow_tracks_sleigh' | 'grandma_album';
+
+export interface FamilyAlbumChallenge {
+  id: string;
+  title: string;
+  subtitle: string;
+  requiresFireplace: boolean;
+  requiresTree: boolean;
+  requiresSeating: boolean;
+  requiresTreatTable: boolean;
+}
 
 export type PlaceableType =
   | 'tree'
@@ -21,7 +64,23 @@ export type PlaceableType =
   | 'lamp'
   | 'snowman'
   | 'candy_cane'
-  | 'gift_pile';
+  | 'gift_pile'
+  | 'piano'
+  | 'clock'
+  | 'poinsettia'
+  | 'cocoa_cart'
+  | 'nutcracker'
+  | 'gingerbread'
+  | 'cookie_table'
+  | 'punch_table'
+  | 'bookshelf_xmas'
+  | 'hearth_bench'
+  | 'dinner_roast'
+  | 'record_player'
+  | 'train_set'
+  | 'cat_bed'
+  | 'snowglobe_stand'
+  | 'wreath_stand';
 
 export interface PlacedFurniture {
   uid: string;
@@ -32,6 +91,8 @@ export interface PlacedFurniture {
   rotation: 0 | 1; // 0 = front/normal, 1 = flipped/side
   placed: boolean; // false = in unpacked dock waiting to be dragged into room!
   openedGift?: boolean;
+  cookiesLeft?: number;
+  maxCookies?: number;
 }
 
 export interface SupplyCrate {
@@ -69,7 +130,12 @@ export type CharacterPose =
   | 'cocoa'
   | 'wave'
   | 'cheer'
-  | 'fix';
+  | 'fix'
+  | 'eat'
+  | 'snowball'
+  | 'cook'
+  | 'play_toy'
+  | 'camera';
 
 export interface GuestNPC {
   id: string;
@@ -83,9 +149,46 @@ export interface GuestNPC {
   walkPhase: number;
   pose: CharacterPose;
   arrived: boolean;
-  bubble: 'none' | 'heart' | 'tree' | 'cocoa' | 'gift' | 'alert';
+  bubble:
+    | 'none'
+    | 'heart'
+    | 'tree'
+    | 'cocoa'
+    | 'gift'
+    | 'alert'
+    | 'cookie'
+    | 'snow'
+    | 'music'
+    | 'toy'
+    | 'album'
+    | 'sleigh'
+    | 'camera';
   stateTimer: number;
   orbitAngle: number;
+  activity?: string;
+  targetUid?: string;
+}
+
+export interface RoadPasserby {
+  id: string;
+  archetype: Exclude<CharacterArchetype, 'player_host' | 'cat'>;
+  x: number;
+  y: number;
+  dirX: -1 | 1; // 1 = walking right toward cabin, -1 = walking left
+  speed: number;
+  walkPhase: number;
+  carryingLantern: boolean;
+  waved: boolean;
+}
+
+export interface SnowballParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  z: number;
+  vz: number;
+  life: number;
 }
 
 export type CarriedThing =
@@ -166,6 +269,16 @@ export interface HudSnapshot {
   treeMessed: boolean;
   brokenLight: boolean;
   activeEvent: RandomEventKind;
+  positiveOpportunity: PositiveOpportunityKind;
+  sleighDiscovered: boolean;
+  albumChallenge: FamilyAlbumChallenge | null;
+  albumCompleted: boolean;
+  albumMatched: boolean;
+  albumModalOpen: boolean;
+  customSnowman: CustomSnowmanState;
+  snowmanModalOpen: boolean;
+  postcardFilter: PostcardFilter;
+  postcardCaption: string;
   secretCrateFound: boolean;
   cratesOutside: number;
   totalCrates: number;
@@ -179,10 +292,14 @@ export interface HudSnapshot {
   nearbyPrompt: string | null;
   checklist: DesignChecklist;
   readyForParty: boolean;
+  hasPianoPlaced: boolean;
+  pianoModalOpen: boolean;
+  pianoCompleted: boolean;
   guestsArrived: number;
   totalGuests: number;
   giftsOpened: boolean;
   score: number;
   muted: boolean;
   musicOn: boolean;
+  fusePuzzleOpen: boolean;
 }

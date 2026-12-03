@@ -287,6 +287,86 @@ export function drawPixelCharacter(
     const steam = Math.round((time * 6) % 3);
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fillRect(x - 9, torsoY - 3 - steam, 1, 2);
+  } else if (pose === 'eat') {
+    const nibble = Math.sin(time * 9) > 0 ? -1 : 0;
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x + 5, torsoY + 0.5, 2.5, 5.5);
+    ctx.fillStyle = o.topDark;
+    ctx.fillRect(x + 5.5, torsoY + 1, 1.5, 4.5);
+    ctx.fillStyle = o.topMid;
+    ctx.fillRect(x - 7.5, torsoY + nibble, 3, 3);
+    // Cute Christmas sugar cookie with red icing in hand!
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 9.5, torsoY - 2 + nibble, 4, 4);
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(x - 9, torsoY - 1.5 + nibble, 3, 3);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(x - 8.5, torsoY - 1 + nibble, 2, 1.5);
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(x - 8, torsoY - 1 + nibble, 1, 1);
+  } else if (pose === 'snowball') {
+    const raise = Math.round(Math.sin(time * 8) * 1.5);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 7.5, torsoY + 0.5, 2.5, 5.5);
+    ctx.fillStyle = o.topDark;
+    ctx.fillRect(x - 7, torsoY + 1, 1.5, 4.5);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x + 4.5, torsoY - 2.5 + raise, 3.5, 4.5);
+    ctx.fillStyle = o.topMid;
+    ctx.fillRect(x + 5, torsoY - 2 + raise, 2.5, 3.5);
+    // Crisp white snowball in raised hand!
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(x + 5.5, torsoY - 5 + raise, 3.5, 3.5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x + 6, torsoY - 4.5 + raise, 2.5, 2.5);
+  } else if (pose === 'cook') {
+    const stir = Math.round(Math.sin(time * 10) * 1.5);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x + 5, torsoY + 0.5, 2.5, 5.5);
+    ctx.fillStyle = o.topDark;
+    ctx.fillRect(x + 5.5, torsoY + 1, 1.5, 4.5);
+    ctx.fillStyle = o.topMid;
+    ctx.fillRect(x - 8, torsoY + 1, 3, 2.5);
+    // Mixing bowl + wooden spoon in hands!
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 10.5, torsoY + 1, 6, 4.5);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(x - 10, torsoY + 1.5, 5, 3.5);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(x - 9.5, torsoY + 1.5, 4, 1.5);
+    ctx.fillStyle = '#B45309';
+    ctx.fillRect(x - 8 + stir * 0.5, torsoY - 2, 1.5, 4);
+  } else if (pose === 'play_toy') {
+    const playBob = Math.round(Math.sin(time * 11) * 1.5);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 7.5, torsoY - 0.5 + playBob, 2.5, 4.5);
+    ctx.fillRect(x + 5, torsoY - 0.5 - playBob, 2.5, 4.5);
+    ctx.fillStyle = o.topMid;
+    ctx.fillRect(x - 7, torsoY + playBob, 1.5, 3.5);
+    ctx.fillRect(x + 5.5, torsoY - playBob, 1.5, 3.5);
+    // Little festive painted toy train / soldier in hand!
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 10.5, torsoY - 2.5 + playBob, 4.5, 4);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(x - 10, torsoY - 2 + playBob, 3.5, 3);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(x - 9.5, torsoY - 2 + playBob, 2, 1.5);
+  } else if (pose === 'camera') {
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x - 7.5, torsoY - 1, 2.5, 4);
+    ctx.fillRect(x + 5, torsoY - 1, 2.5, 4);
+    ctx.fillStyle = o.topMid;
+    ctx.fillRect(x - 7, torsoY - 0.5, 1.5, 3);
+    ctx.fillRect(x + 5.5, torsoY - 0.5, 1.5, 3);
+    // Vintage pixel camera held ready!
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(x - 4, torsoY - 4, 8, 5);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(x - 3.5, torsoY - 3.5, 7, 1.5);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(x - 1.5, torsoY - 2, 3, 2.5);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(x + 2, torsoY - 3.5, 1.5, 1);
   } else if (pose === 'carry_crate') {
     ctx.fillStyle = OUTLINE;
     ctx.fillRect(x - 7.5, torsoY - 1.5, 3, 5.5);

@@ -12,27 +12,23 @@
   "files": [
     "dist/**/*",
     "electron-main.cjs",
-    "logo.png",
+    "electron-preload.cjs",
+    "public/game-icon.ico",
+    "public/game-icon.png",
+    "public/game-logo.png",
     "public/logo.png",
-    "public/game-logo.png"
+    "logo.png"
   ],
   "win": {
     "target": [
       {
         "target": "portable",
         "arch": ["x64"]
-      },
-      {
-        "target": "nsis",
-        "arch": ["x64"]
       }
     ],
-    "icon": "public/logo.png",
-    "artifactName": "Christmas-Days-${version}-${arch}.${ext}"
+    "icon": "public/game-icon.ico"
   },
-  "nsis": {
-    "oneClick": false,
-    "allowToChangeInstallationDirectory": true,
-    "shortcutName": "Christmas Days"
+  "portable": {
+    "artifactName": "Christmas-Days.exe"
   }
 }

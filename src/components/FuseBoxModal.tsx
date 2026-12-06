@@ -74,18 +74,20 @@ export const FuseBoxModal: React.FC<Props> = ({ onComplete, onClose }) => {
   const [solved, setSolved] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   const allConnected = connected.red && connected.blue && connected.yellow;
 
   useEffect(() => {
-    if (!allConnected || solved) return;
+    if (!allConnected) return;
     setSolved(true);
     audioEngine.playBell();
     const timer = window.setTimeout(() => {
-      onComplete();
-    }, 520);
+      onCompleteRef.current();
+    }, 450);
     return () => window.clearTimeout(timer);
-  }, [allConnected, solved, onComplete]);
+  }, [allConnected]);
 
   const clientToSvg = (clientX: number, clientY: number): { x: number; y: number } => {
     const svg = svgRef.current;

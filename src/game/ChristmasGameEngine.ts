@@ -2150,11 +2150,21 @@ export class ChristmasGameEngine {
       }
     }
 
+    const fireplaceSlotMap: Record<string, { dx: number; y: number }> = {
+      grandma: { dx: -26, y: 122 },
+      uncle: { dx: 26, y: 122 },
+      dad: { dx: -14, y: 134 },
+      mom: { dx: 14, y: 134 },
+      lily: { dx: -36, y: 132 },
+      maya: { dx: 36, y: 132 },
+    };
+    const fpSlot = fireplaceSlotMap[g.id] ?? { dx: 0, y: 128 };
+
     if (this.state === 'PLAYING' && this.powerOut && g.x > DOOR_X) {
       g.activity = 'warm_fire';
       g.targetUid = undefined;
-      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 38;
-      g.targetY = 120 + Math.random() * 14;
+      g.targetX = FIREPLACE_POS.x + fpSlot.dx;
+      g.targetY = fpSlot.y;
       g.bubble = 'alert';
       g.stateTimer = 2.6;
       return;
@@ -2244,8 +2254,8 @@ export class ChristmasGameEngine {
     if (this.fireplaceLit && roll < 0.96) {
       g.activity = 'warm_fire';
       g.targetUid = undefined;
-      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 34;
-      g.targetY = 122 + Math.random() * 12;
+      g.targetX = FIREPLACE_POS.x + fpSlot.dx;
+      g.targetY = fpSlot.y;
       g.stateTimer = 3.0 + Math.random() * 1.8;
       return;
     }
@@ -2266,17 +2276,8 @@ export class ChristmasGameEngine {
     for (const g of this.guests) {
       if (!g.arrived || g.id === 'trouble_cat') continue;
 
-      // Soft separation between guests so characters never stack on top of each other
-      for (const other of this.guests) {
-        if (!other.arrived || other.id === g.id || other.id === 'trouble_cat') continue;
-        const ox = g.x - other.x;
-        const oy = g.y - other.y;
-        const od = Math.hypot(ox, oy);
-        if (od > 0.1 && od < 12) {
-          g.x += (ox / od) * 14 * dt;
-          g.y += (oy / od) * 14 * dt;
-        }
-      }
+      const isRestingAtSpot =
+        g.activity === 'waiting' || g.activity === 'eating_wait';
 
       // Route safely through doorway if crossing between outside yard and cabin interior
       let moveX = g.targetX;
@@ -2297,13 +2298,32 @@ export class ChristmasGameEngine {
       const dy = moveY - g.y;
       const dist = Math.hypot(dx, dy);
 
-      if (dist > 3) {
-        g.x += (dx / dist) * 56 * dt;
-        g.y += (dy / dist) * 56 * dt;
+      if (!isRestingAtSpot && dist > 3) {
+        // Gentle steering away from overlapping guests ONLY while actively walking
+        let sepX = 0;
+        let sepY = 0;
+        if (dist > 10) {
+          for (const other of this.guests) {
+            if (!other.arrived || other.id === g.id || other.id === 'trouble_cat') continue;
+            const ox = g.x - other.x;
+            const oy = g.y - other.y;
+            const od = Math.hypot(ox, oy);
+            if (od > 0.5 && od < 12) {
+              sepX += (ox / od) * 16;
+              sepY += (oy / od) * 16;
+            }
+          }
+        }
+        g.x += ((dx / dist) * 56 + sepX) * dt;
+        g.y += ((dy / dist) * 56 + sepY) * dt;
         g.walkPhase += dt * 5;
         g.facing = dx >= 0 ? 1 : -1;
         g.pose = 'walk';
       } else {
+        if (!isRestingAtSpot && dist <= 3) {
+          g.x = moveX;
+          g.y = moveY;
+        }
         // Arrived at target! Perform contextual interaction
         if (g.activity === 'eat_cookie' && g.targetUid) {
           const item = this.furniture.find((f) => f.uid === g.targetUid && f.placed);

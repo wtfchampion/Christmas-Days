@@ -1,10 +1,16 @@
 // Procedural Web Audio API multi-track festive chiptune & cozy fireplace synth for Christmas Days
 
-export type MusicTrackId = 'auto' | 'jingle_bounce' | 'snowflake_waltz' | 'deck_the_cabin';
+export type MusicTrackId =
+  | 'auto'
+  | 'jingle_bounce'
+  | 'santa_classic'
+  | 'snowflake_waltz'
+  | 'deck_the_cabin';
 export type PlayableTrackId = Exclude<MusicTrackId, 'auto'>;
 
 interface SequencerStep {
   lead: number;
+  leadSteps: number;
   bass: number;
   chord: number;
   hat: boolean;
@@ -13,167 +19,564 @@ interface SequencerStep {
 
 const N = {
   R: 0,
-  A2: 110.0, B2: 123.47,
+  G2: 98.0, A2: 110.0, B2: 123.47,
   C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, Fs3: 185.0, G3: 196.0, Ab3: 207.65, A3: 220.0, Bb3: 233.08, B3: 246.94,
   C4: 261.63, D4: 293.66, Eb4: 311.13, E4: 329.63, F4: 349.23, Fs4: 369.99, G4: 392.0, Ab4: 415.3, A4: 440.0, Bb4: 466.16, B4: 493.88,
   C5: 523.25, D5: 587.33, Eb5: 622.25, E5: 659.25, F5: 698.46, Fs5: 739.99, G5: 783.99, Ab5: 830.61, A5: 880.0, Bb5: 932.33, B5: 987.77,
-  C6: 1046.5,
+  C6: 1046.5, D6: 1174.66,
 };
 
-// Track 1: Jingle Bell Bounce (Upbeat C major holiday groove)
-const TRACK_JINGLE_BOUNCE: SequencerStep[] = [
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.E4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.G5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.C5, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.E4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.C5, bass: N.G3, chord: N.E4, hat: false, kick: false },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.E3, chord: N.C5, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.C5, bass: N.G3, chord: N.E4, hat: false, kick: true },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: false },
-  { lead: N.G5, bass: N.E3, chord: N.R,  hat: true,  kick: false },
-
-  { lead: N.F5, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.C3, chord: N.C5, hat: false, kick: false },
-  { lead: N.F5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.R,  hat: true,  kick: false },
-
-  { lead: N.E5, bass: N.D3, chord: N.A4, hat: false, kick: true },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.D5, bass: N.A3, chord: N.Fs4, hat: false, kick: false },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.D5, bass: N.G3, chord: N.B4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.D3, chord: N.D5, hat: false, kick: false },
-  { lead: N.F5, bass: N.G3, chord: N.R,  hat: true,  kick: false },
-
-  { lead: N.D5, bass: N.G3, chord: N.B4, hat: false, kick: true },
-  { lead: N.G5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.D3, chord: N.D5, hat: false, kick: false },
-  { lead: N.A5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.G3, chord: N.B4, hat: false, kick: true },
-  { lead: N.F5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.C5, hat: false, kick: false },
-  { lead: N.C5, bass: N.E3, chord: N.R,  hat: true,  kick: false },
+// Compact musical phrase helper: each tuple is [leadFreq, eighthNoteSteps, bassFreq?, chordFreq?, kick?, hat?]
+type NoteSpec = [
+  lead: number,
+  steps: number,
+  bass?: number,
+  chord?: number,
+  kick?: boolean,
+  hat?: boolean
 ];
 
-// Track 2: Snowflake Waltz / Sugar-Plum Bell Sparkle (playful staccato winter bells)
-const TRACK_SNOWFLAKE_WALTZ: SequencerStep[] = [
-  { lead: N.G5, bass: N.E3, chord: N.B4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.B2, chord: N.E4, hat: false, kick: false },
-  { lead: N.Fs5, bass: N.R, chord: N.R,  hat: true,  kick: false },
-  { lead: N.Eb5, bass: N.E3, chord: N.B4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.D5, bass: N.B2, chord: N.G4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
+function buildSequence(notes: NoteSpec[]): SequencerStep[] {
+  const out: SequencerStep[] = [];
+  for (const [lead, count, bass = 0, chord = 0, kick = false, hat = false] of notes) {
+    const steps = Math.max(1, count);
+    for (let i = 0; i < steps; i++) {
+      const isHead = i === 0;
+      const isQuarterPulse = i % 2 === 0;
+      out.push({
+        lead: isHead ? lead : N.R,
+        leadSteps: isHead ? steps : 0,
+        bass: isHead ? bass : N.R,
+        chord: isHead ? chord : N.R,
+        kick: isHead ? kick : false,
+        hat: isHead ? hat : !isQuarterPulse,
+      });
+    }
+  }
+  return out;
+}
 
-  { lead: N.C5, bass: N.A2, chord: N.E4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.A5, bass: N.E3, chord: N.C5, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.C3, chord: N.E4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.B4, bass: N.G3, chord: N.D4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
+// Track 1: Jingle Bells — Full Verse ("Dashing through the snow...") + Full Chorus (256 eighth-steps, ~58s!)
+const TRACK_JINGLE_BOUNCE: SequencerStep[] = buildSequence([
+  // Verse Part A: "Da-shing through the snow, in a one-horse o-pen sleigh,"
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.D5, 2, N.G3, N.E4, true, false],
+  [N.C5, 2, N.R, N.G4, false, true],
+  [N.G4, 6, N.C3, N.E4, true, false],
+  [N.G4, 1, N.R, N.R, false, true],
+  [N.G4, 1, N.R, N.R, false, false],
 
-  { lead: N.G5, bass: N.E3, chord: N.B4, hat: false, kick: true },
-  { lead: N.E5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.B5, bass: N.B2, chord: N.G4, hat: false, kick: false },
-  { lead: N.A5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.C3, chord: N.E4, hat: false, kick: true },
-  { lead: N.Fs5, bass: N.R, chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.B4, hat: false, kick: false },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.D5, 2, N.G3, N.E4, true, false],
+  [N.C5, 2, N.R, N.G4, false, true],
+  [N.A4, 8, N.F3, N.C5, true, false],
 
-  { lead: N.C5, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: false },
-  { lead: N.G5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.Fs5, bass: N.D3, chord: N.A4, hat: false, kick: true },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.G3, chord: N.B4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-];
+  // "O'er the fields we go, laugh-ing all the way!"
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.F5, 2, N.R, N.A4, false, true],
+  [N.E5, 2, N.D3, N.F4, true, false],
+  [N.D5, 2, N.R, N.A4, false, true],
+  [N.B4, 8, N.G3, N.D5, true, false],
 
-// Track 3: Fireside Carol (Energetic Deck-the-Halls dance groove in F/C)
-const TRACK_DECK_THE_CABIN: SequencerStep[] = [
-  { lead: N.C6, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.Bb5, bass: N.C3, chord: N.G4, hat: false, kick: false },
-  { lead: N.A5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.C3, chord: N.A4, hat: false, kick: false },
-  { lead: N.G5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
+  [N.G5, 2, N.G3, N.D5, true, false],
+  [N.G5, 2, N.R, N.B4, false, true],
+  [N.F5, 2, N.D3, N.B4, true, false],
+  [N.D5, 2, N.R, N.G4, false, true],
+  [N.E5, 6, N.C3, N.G4, true, false],
+  [N.G4, 2, N.G3, N.E4, false, true],
 
-  { lead: N.A5, bass: N.F3, chord: N.C5, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.C3, chord: N.A4, hat: false, kick: false },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.Bb3, chord: N.D5, hat: false, kick: true },
-  { lead: N.A5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.Bb5, bass: N.G3, chord: N.D5, hat: false, kick: false },
-  { lead: N.G5, bass: N.C3, chord: N.R,  hat: true,  kick: false },
+  // Verse Part B: "Bells on bob-tails ring, ma-king spi-rits bright..."
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.D5, 2, N.G3, N.E4, true, false],
+  [N.C5, 2, N.R, N.G4, false, true],
+  [N.G4, 8, N.C3, N.E4, true, false],
 
-  { lead: N.A5, bass: N.F3, chord: N.C5, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.G5, bass: N.C3, chord: N.Bb4, hat: false, kick: false },
-  { lead: N.F5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.R,  bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.F3, chord: N.A4, hat: false, kick: false },
-  { lead: N.R,  bass: N.C3, chord: N.R,  hat: true,  kick: false },
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.D5, 2, N.G3, N.E4, true, false],
+  [N.C5, 2, N.R, N.G4, false, true],
+  [N.A4, 6, N.F3, N.C5, true, false],
+  [N.A4, 2, N.F3, N.A4, false, true],
 
-  { lead: N.C5, bass: N.C3, chord: N.G4, hat: false, kick: true },
-  { lead: N.D5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.E5, bass: N.G3, chord: N.C5, hat: false, kick: false },
-  { lead: N.G5, bass: N.R,  chord: N.R,  hat: true,  kick: false },
-  { lead: N.F5, bass: N.F3, chord: N.A4, hat: false, kick: true },
-  { lead: N.R,  bass: N.C3, chord: N.C5, hat: true,  kick: false },
-  { lead: N.A5, bass: N.F3, chord: N.F5, hat: false, kick: false },
-  { lead: N.C6, bass: N.C3, chord: N.R,  hat: true,  kick: false },
-];
+  // "What fun it is to ride and sing a sleigh-ing song to-night! Oh!"
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.F5, 2, N.R, N.A4, false, true],
+  [N.E5, 2, N.F3, N.C5, true, false],
+  [N.D5, 2, N.R, N.A4, false, true],
+  [N.G5, 2, N.G3, N.D5, true, false],
+  [N.G5, 2, N.R, N.B4, false, true],
+  [N.G5, 2, N.D3, N.B4, true, false],
+  [N.G5, 2, N.R, N.G4, false, true],
+
+  [N.A5, 2, N.F3, N.C5, true, false],
+  [N.G5, 2, N.R, N.B4, false, true],
+  [N.F5, 2, N.G3, N.D5, true, false],
+  [N.D5, 2, N.R, N.B4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+  [N.G5, 4, N.G3, N.B4, true, true],
+
+  // Chorus A: "Jin-gle bells, jin-gle bells, jin-gle all the way!"
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 4, N.C3, N.G4, true, false],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 4, N.C3, N.G4, true, false],
+
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.G5, 2, N.G3, N.E4, false, true],
+  [N.C5, 3, N.C3, N.G4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 8, N.C3, N.G4, true, false],
+
+  // "Oh what fun it is to ride in a one-horse o-pen sleigh! Hey!"
+  [N.F5, 2, N.F3, N.A4, true, false],
+  [N.F5, 2, N.C3, N.C5, false, true],
+  [N.F5, 3, N.F3, N.A4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.F5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.E5, 1, N.R, N.R, false, false],
+
+  [N.E5, 2, N.D3, N.A4, true, false],
+  [N.D5, 2, N.A3, N.Fs4, false, true],
+  [N.D5, 2, N.D3, N.A4, true, false],
+  [N.E5, 2, N.R, N.Fs4, false, true],
+  [N.D5, 4, N.G3, N.B4, true, false],
+  [N.G5, 4, N.G3, N.D5, true, true],
+
+  // Chorus B: "Jin-gle bells, jin-gle bells, jin-gle all the way!"
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 4, N.C3, N.G4, true, false],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 4, N.C3, N.G4, true, false],
+
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.G5, 2, N.G3, N.E4, false, true],
+  [N.C5, 3, N.C3, N.G4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 8, N.C3, N.G4, true, false],
+
+  // "Oh what fun it is to ride in a one-horse o-pen sleigh!"
+  [N.F5, 2, N.F3, N.A4, true, false],
+  [N.F5, 2, N.C3, N.C5, false, true],
+  [N.F5, 3, N.F3, N.A4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.F5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.E5, 1, N.R, N.R, false, false],
+
+  [N.G5, 2, N.G3, N.B4, true, false],
+  [N.G5, 2, N.D3, N.D5, false, true],
+  [N.F5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.G2, N.G4, false, true],
+  [N.C5, 8, N.C3, N.E4, true, false],
+]);
+
+// Track 2: Santa Claus Medley ("Up on the Housetop" + "Jolly Old Saint Nicholas", 256 eighth-steps, ~60s!)
+const TRACK_SANTA_CLASSIC: SequencerStep[] = buildSequence([
+  // === Part 1: Up on the Housetop (16 bars) ===
+  // "Up on the house-top rein-deer pause,"
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.G5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.G3, N.C5, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.G5, 4, N.C3, N.E4, true, false],
+
+  // "Out jumps good old San-ta Claus!"
+  [N.A5, 2, N.F3, N.C5, true, false],
+  [N.A5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.G5, 2, N.G3, N.D5, true, false],
+  [N.F5, 2, N.D3, N.B4, false, true],
+  [N.D5, 4, N.G3, N.B4, true, false],
+
+  // "Down through the chim-ney with good Saint Nick,"
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.G5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.G3, N.C5, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.G5, 4, N.C3, N.E4, true, false],
+
+  // "All for the lit-tle ones, Christ-mas joys!"
+  [N.A5, 2, N.F3, N.C5, true, false],
+  [N.A5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.G5, 2, N.G3, N.B4, true, false],
+  [N.B4, 2, N.G2, N.D4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  // Chorus: "Ho, ho, ho! Who wouldn't go! Ho, ho, ho! Who wouldn't go!"
+  [N.F5, 2, N.F3, N.A4, true, false],
+  [N.F5, 2, N.C3, N.C5, false, true],
+  [N.F5, 4, N.F3, N.A4, true, false],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 4, N.C3, N.G4, true, false],
+
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.D3, N.G4, false, true],
+  [N.G5, 2, N.G3, N.D5, true, false],
+  [N.G5, 2, N.R, N.B4, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.C5, 2, N.G3, N.E4, false, true],
+  [N.G5, 4, N.G3, N.D5, true, false],
+
+  // "Up on the house-top click, click, click, down through the chim-ney with good Saint Nick!"
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.G5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.G3, N.C5, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.G5, 4, N.C3, N.E4, true, false],
+
+  [N.A5, 2, N.F3, N.C5, true, false],
+  [N.A5, 1, N.R, N.R, false, true],
+  [N.A5, 1, N.R, N.R, false, false],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.R, N.G4, false, true],
+  [N.G5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.G2, N.G4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  // === Part 2: Jolly Old Saint Nicholas (16 bars) ===
+  // "Jol-ly old Saint Ni-cho-las, lean your ear this way!"
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.D3, N.G4, false, true],
+  [N.D5, 4, N.G3, N.B4, true, false],
+
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.C5, 2, N.E3, N.A4, false, true],
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.C5, 2, N.E3, N.A4, false, true],
+  [N.E5, 8, N.E3, N.G4, true, false],
+
+  // "Don't you tell a sin-gle soul what I'm going to say!"
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.G4, 2, N.G3, N.C5, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  [N.D5, 2, N.D3, N.A4, true, false],
+  [N.D5, 2, N.A3, N.Fs4, false, true],
+  [N.D5, 2, N.D3, N.A4, true, false],
+  [N.D5, 2, N.A3, N.Fs4, false, true],
+  [N.G5, 8, N.G3, N.B4, true, false],
+
+  // "Christ-mas Eve is co-ming soon, now you dear old man,"
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.D3, N.G4, false, true],
+  [N.D5, 4, N.G3, N.B4, true, false],
+
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.C5, 2, N.E3, N.A4, false, true],
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.C5, 2, N.E3, N.A4, false, true],
+  [N.E5, 8, N.E3, N.G4, true, false],
+
+  // "Whis-per what you'll bring to me, tell me if you can!"
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.G4, 2, N.C3, N.E4, true, false],
+  [N.G4, 2, N.G3, N.C5, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 2, N.D3, N.G4, false, true],
+  [N.C5, 2, N.G3, N.E4, true, false],
+  [N.B4, 2, N.G2, N.D4, false, true],
+  [N.C5, 8, N.C3, N.E4, true, false],
+]);
+
+// Track 3: We Wish You a Merry Christmas (3/4 Waltz — Full Chorus + Bridge + Chorus, 192 eighth-steps, ~42s!)
+const TRACK_SNOWFLAKE_WALTZ: SequencerStep[] = buildSequence([
+  // Pickup + Bars 1-4: "We wish you a mer-ry Christ-mas, we wish you a mer-ry Christ-mas"
+  [N.G4, 2, N.G3, N.D4, false, true],
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.C5, 1, N.R, N.R, false, true],
+  [N.D5, 1, N.R, N.R, false, false],
+  [N.C5, 1, N.G3, N.E4, false, true],
+  [N.B4, 1, N.R, N.R, false, false],
+
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.A4, 2, N.F3, N.C5, false, true],
+
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 1, N.R, N.R, false, false],
+  [N.D5, 1, N.D3, N.B4, false, true],
+  [N.C5, 1, N.R, N.R, false, false],
+
+  [N.B4, 2, N.G3, N.D4, true, false],
+  [N.G4, 2, N.D3, N.B4, false, true],
+  [N.G4, 2, N.G3, N.D4, false, true],
+
+  // Bars 5-8: "We wish you a mer-ry Christ-mas and a hap-py New Year!"
+  [N.E5, 2, N.E3, N.G4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 1, N.R, N.R, false, false],
+  [N.E5, 1, N.C3, N.G4, false, true],
+  [N.D5, 1, N.R, N.R, false, false],
+
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.A4, 2, N.E3, N.C5, false, true],
+  [N.G4, 1, N.R, N.R, false, false],
+  [N.G4, 1, N.R, N.R, false, true],
+
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.B4, 2, N.G2, N.D4, false, true],
+
+  [N.C5, 4, N.C3, N.E4, true, false],
+  [N.G4, 2, N.G3, N.D4, false, true],
+
+  // Bars 9-16: "Good ti-dings we bring to you and your kin; Good ti-dings for Christ-mas and a hap-py New Year!"
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.C5, 2, N.G3, N.G4, false, true],
+  [N.C5, 2, N.C3, N.E4, false, true],
+
+  [N.B4, 4, N.G3, N.D4, true, false],
+  [N.B4, 2, N.D3, N.G4, false, true],
+
+  [N.C5, 2, N.F3, N.A4, true, false],
+  [N.B4, 2, N.G3, N.D4, false, true],
+  [N.A4, 2, N.D3, N.Fs4, false, true],
+
+  [N.G4, 4, N.G3, N.B4, true, false],
+  [N.D5, 2, N.D3, N.B4, false, true],
+
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.C5, 2, N.C3, N.E4, false, true],
+
+  [N.G5, 2, N.G3, N.B4, true, false],
+  [N.G4, 2, N.D3, N.B4, false, true],
+  [N.G4, 1, N.R, N.R, false, false],
+  [N.G4, 1, N.R, N.R, false, true],
+
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.B4, 2, N.G2, N.D4, false, true],
+
+  [N.C5, 4, N.C3, N.E4, true, false],
+  [N.G4, 2, N.G3, N.D4, false, true],
+
+  // Verse 2 ("Oh bring us some fig-gy pud-ding...") + Grand Return Chorus
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.C5, 1, N.R, N.R, false, true],
+  [N.D5, 1, N.R, N.R, false, false],
+  [N.C5, 1, N.G3, N.E4, false, true],
+  [N.B4, 1, N.R, N.R, false, false],
+
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.A4, 2, N.C3, N.A4, false, true],
+  [N.A4, 2, N.F3, N.C5, false, true],
+
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 1, N.R, N.R, false, false],
+  [N.D5, 1, N.D3, N.B4, false, true],
+  [N.C5, 1, N.R, N.R, false, false],
+
+  [N.B4, 2, N.G3, N.D4, true, false],
+  [N.G4, 2, N.D3, N.B4, false, true],
+  [N.G4, 2, N.G3, N.D4, false, true],
+
+  [N.E5, 2, N.E3, N.G4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 1, N.R, N.R, false, false],
+  [N.E5, 1, N.C3, N.G4, false, true],
+  [N.D5, 1, N.R, N.R, false, false],
+
+  [N.C5, 2, N.A2, N.E4, true, false],
+  [N.A4, 2, N.E3, N.C5, false, true],
+  [N.G4, 1, N.R, N.R, false, false],
+  [N.G4, 1, N.R, N.R, false, true],
+
+  [N.A4, 2, N.F3, N.C5, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.B4, 2, N.G2, N.D4, false, true],
+
+  [N.C5, 6, N.C3, N.E4, true, false],
+]);
+
+// Track 4: Deck the Halls — Full 16-Bar AABA + Festive Encore (192 eighth-steps, ~45s!)
+const TRACK_DECK_THE_CABIN: SequencerStep[] = buildSequence([
+  // A1: "Deck the halls with boughs of hol-ly, Fa la la la la, la la la la!"
+  [N.G5, 3, N.C3, N.E4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.E5, 2, N.G3, N.C5, true, false],
+  [N.D5, 2, N.G2, N.B4, false, true],
+
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.C5, 2, N.G3, N.E4, false, true],
+
+  [N.D5, 1, N.G3, N.B4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 1, N.F3, N.A4, false, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 3, N.C3, N.G4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+
+  [N.C5, 2, N.G3, N.E4, true, false],
+  [N.B4, 2, N.G2, N.D4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  // A2: "'Tis the sea-son to be jol-ly, Fa la la la la, la la la la!"
+  [N.G5, 3, N.C3, N.E4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.E5, 2, N.G3, N.C5, true, false],
+  [N.D5, 2, N.G2, N.B4, false, true],
+
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.C5, 2, N.G3, N.E4, false, true],
+
+  [N.D5, 1, N.G3, N.B4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 1, N.F3, N.A4, false, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 3, N.C3, N.G4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+
+  [N.C5, 2, N.G3, N.E4, true, false],
+  [N.B4, 2, N.G2, N.D4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  // B: "Don we now our gay ap-pa-rel, Fa la la, fa la la, la la la!"
+  [N.D5, 3, N.G3, N.B4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 2, N.D3, N.A4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+
+  [N.E5, 3, N.C3, N.G4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+
+  [N.E5, 1, N.C3, N.G4, true, false],
+  [N.Fs5, 1, N.D3, N.A4, false, true],
+  [N.G5, 2, N.G3, N.B4, true, false],
+  [N.A5, 1, N.D3, N.Fs4, false, true],
+  [N.B5, 1, N.R, N.R, false, false],
+  [N.C6, 2, N.C3, N.E4, true, true],
+
+  [N.B5, 2, N.G3, N.D5, true, false],
+  [N.A5, 2, N.D3, N.Fs4, false, true],
+  [N.G5, 4, N.G3, N.B4, true, false],
+
+  // A3: "Troll the an-cient Yule-tide ca-rol, Fa la la la la, la la la la!"
+  [N.G5, 3, N.C3, N.E4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.E5, 2, N.G3, N.C5, true, false],
+  [N.D5, 2, N.G2, N.B4, false, true],
+
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.E5, 2, N.C3, N.G4, true, false],
+  [N.C5, 2, N.G3, N.E4, false, true],
+
+  [N.D5, 1, N.G3, N.B4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 1, N.F3, N.A4, false, false],
+  [N.D5, 1, N.R, N.R, false, true],
+  [N.E5, 3, N.C3, N.G4, true, false],
+  [N.D5, 1, N.R, N.R, false, true],
+
+  [N.C5, 2, N.G3, N.E4, true, false],
+  [N.B4, 2, N.G2, N.D4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+
+  // Festive High-Octave Encore B+A finale!
+  [N.D5, 3, N.G3, N.B4, true, false],
+  [N.E5, 1, N.R, N.R, false, true],
+  [N.F5, 2, N.D3, N.A4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+  [N.E5, 3, N.C3, N.G4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.D5, 2, N.G3, N.B4, false, true],
+
+  [N.G5, 3, N.C3, N.E4, true, false],
+  [N.F5, 1, N.R, N.R, false, true],
+  [N.E5, 2, N.G3, N.C5, true, false],
+  [N.D5, 2, N.G2, N.B4, false, true],
+  [N.C5, 2, N.C3, N.E4, true, false],
+  [N.E5, 2, N.G3, N.C5, false, true],
+  [N.G5, 2, N.C3, N.E4, true, false],
+  [N.C6, 2, N.G3, N.E5, false, true],
+  [N.D5, 2, N.G3, N.B4, true, false],
+  [N.G5, 2, N.G2, N.D4, false, true],
+  [N.C5, 4, N.C3, N.E4, true, false],
+]);
 
 const TRACKS: Record<PlayableTrackId, { label: string; steps: SequencerStep[]; stepMs: number }> = {
   jingle_bounce: {
-    label: 'Jingle Bounce',
+    label: 'Jingle Bells (Full)',
     steps: TRACK_JINGLE_BOUNCE,
-    stepMs: 170,
+    stepMs: 225,
+  },
+  santa_classic: {
+    label: 'Santa Claus Medley',
+    steps: TRACK_SANTA_CLASSIC,
+    stepMs: 235,
   },
   snowflake_waltz: {
-    label: 'Snowflake Waltz',
+    label: 'We Wish You a Merry Xmas',
     steps: TRACK_SNOWFLAKE_WALTZ,
-    stepMs: 160,
+    stepMs: 220,
   },
   deck_the_cabin: {
-    label: 'Fireside Carol',
+    label: 'Deck the Halls',
     steps: TRACK_DECK_THE_CABIN,
-    stepMs: 155,
+    stepMs: 235,
   },
 };
 
-const TRACK_ORDER: PlayableTrackId[] = ['jingle_bounce', 'snowflake_waltz', 'deck_the_cabin'];
+const TRACK_ORDER: PlayableTrackId[] = [
+  'jingle_bounce',
+  'santa_classic',
+  'snowflake_waltz',
+  'deck_the_cabin',
+];
 
 class ChristmasAudioEngine {
   private ctx: AudioContext | null = null;
@@ -201,7 +604,13 @@ class ChristmasAudioEngine {
         const tr = localStorage.getItem('cd_track');
         if (mv !== null) this.musicVolume = Math.max(0, Math.min(1, Number(mv)));
         if (sv !== null) this.sfxVolume = Math.max(0, Math.min(1, Number(sv)));
-        if (tr === 'auto' || tr === 'jingle_bounce' || tr === 'snowflake_waltz' || tr === 'deck_the_cabin') {
+        if (
+          tr === 'auto' ||
+          tr === 'jingle_bounce' ||
+          tr === 'santa_classic' ||
+          tr === 'snowflake_waltz' ||
+          tr === 'deck_the_cabin'
+        ) {
           this.trackMode = tr;
         }
       } catch {
@@ -537,17 +946,17 @@ class ChristmasAudioEngine {
       const step = track.steps[idx];
 
       if (activeCtx && activeCtx.state === 'running') {
+        const stepSec = track.stepMs / 1000;
         if (step.lead > 0) {
-          this.playTone(step.lead, 0.16, 'triangle', 0.048, 0, undefined, 'music');
-          if (idx % 4 === 0) {
-            this.playTone(step.lead * 2, 0.11, 'sine', 0.015, 0, undefined, 'music');
-          }
+          const noteDur = Math.max(0.18, Math.min(1.6, step.leadSteps * stepSec * 0.94));
+          this.playTone(step.lead, noteDur, 'triangle', 0.052, 0, undefined, 'music');
+          this.playTone(step.lead * 2, Math.min(0.28, noteDur * 0.55), 'sine', 0.016, 0, undefined, 'music');
         }
         if (step.bass > 0) {
-          this.playTone(step.bass, 0.18, 'triangle', 0.042, 0, undefined, 'music');
+          this.playTone(step.bass, stepSec * 1.9, 'triangle', 0.044, 0, undefined, 'music');
         }
         if (step.chord > 0) {
-          this.playTone(step.chord, 0.13, 'sine', 0.02, 0, undefined, 'music');
+          this.playTone(step.chord, stepSec * 1.7, 'sine', 0.024, 0, undefined, 'music');
         }
         if (step.hat) {
           this.playSleighShaker();
@@ -559,14 +968,14 @@ class ChristmasAudioEngine {
         if (this.stepIndex >= track.steps.length) {
           this.stepIndex = 0;
           this.loopsOnCurrentTrack += 1;
-          if (this.trackMode === 'auto' && this.loopsOnCurrentTrack >= 2) {
+          if (this.trackMode === 'auto' && this.loopsOnCurrentTrack >= 1) {
             this.loopsOnCurrentTrack = 0;
             this.activeTrackIndex = (this.activeTrackIndex + 1) % TRACK_ORDER.length;
           }
         }
       }
 
-      const swingDelta = idx % 2 === 0 ? 10 : -10;
+      const swingDelta = idx % 2 === 0 ? 6 : -6;
       this.musicTimer = window.setTimeout(scheduleNext, track.stepMs + swingDelta);
     };
 

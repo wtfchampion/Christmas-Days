@@ -123,7 +123,7 @@ const INITIAL_HUD: HudSnapshot = {
   },
   readyForParty: false,
   guestsArrived: 0,
-  totalGuests: 6,
+  totalGuests: 10,
   giftsOpened: false,
   hasPianoPlaced: false,
   pianoModalOpen: false,
@@ -371,7 +371,7 @@ export default function App() {
       id: 'snowman',
       title: 'Custom Snowman (Bonus)',
       detail:
-        'Roll the snowball in the snowy yard by walking against it or pressing Space, then pick up scattered hats, candy-cane nose & extra-long scarf to style your snowman!',
+        'Roll the snowball in the snowy yard by walking against it or pressing E, then pick up scattered hats, candy-cane nose & extra-long scarf and press E near the snowman to style it!',
       done: hud.customSnowman.built,
     },
   ];
@@ -647,16 +647,16 @@ export default function App() {
             {/* Center: Active Random Event & Positive Opportunity Prompts */}
             <div className="flex flex-col items-center gap-1.5">
               {hud.activeEvent !== 'none' && (
-                <div className="pixel-panel px-3 py-1.5 bg-[#7F1D1D] border-[#FEF08A] flex items-center gap-2 text-xs font-bold text-[#FEF08A]">
+                <div className="pixel-panel px-3 py-1.5 bg-[#7F1D1D] border-[#FEF08A] flex items-center gap-2 text-xs font-bold text-[#FEF08A] animate-pulse">
                   {hud.powerOut ? (
-                    <Zap className="w-4 h-4 text-[#EF4444]" />
+                    <Zap className="w-4 h-4 text-[#EF4444] shrink-0" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 text-[#FB923C]" />
+                    <AlertTriangle className="w-4 h-4 text-[#FB923C] shrink-0" />
                   )}
                   <span>
-                    {hud.powerOut && 'Power Out! Fix the Fuse Box by the door!'}
-                    {hud.treeMessed && 'Sneaky Cat messed up the Tree! Walk near Tree & press Space!'}
-                    {hud.brokenLight && 'A string light broke! Fix the right wall strand!'}
+                    {hud.powerOut && 'Power Out! Click or press Space at the flashing FUSE BOX by the door!'}
+                    {hud.treeMessed && 'Sneaky Cat messed up the Tree! Stand near the flashing Tree & press Space!'}
+                    {hud.brokenLight && 'Right-wall String Lights snapped! Walk under the flashing arrow (top-right wall) & Click / Space!'}
                   </span>
                 </div>
               )}
@@ -1657,17 +1657,20 @@ export default function App() {
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    { id: 'auto', label: 'Auto Mix (All)' },
-                    { id: 'jingle_bounce', label: 'Jingle Bounce' },
-                    { id: 'snowflake_waltz', label: 'Snowflake Waltz' },
-                    { id: 'deck_the_cabin', label: 'Fireside Carol' },
+                    { id: 'auto', label: 'Auto Mix (All Classics)', span2: true },
+                    { id: 'jingle_bounce', label: 'Jingle Bells (Full)', span2: false },
+                    { id: 'santa_classic', label: 'Santa Claus Medley', span2: false },
+                    { id: 'snowflake_waltz', label: 'We Wish You a Merry Xmas', span2: false },
+                    { id: 'deck_the_cabin', label: 'Deck the Halls', span2: false },
                   ] as const
                 ).map((tr) => (
                   <button
                     key={tr.id}
                     type="button"
                     onClick={() => handleTrackChange(tr.id)}
-                    className={`px-2.5 py-2 text-xs font-bold border-2 cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 py-2 text-[11px] font-bold border-2 cursor-pointer truncate ${
+                      tr.span2 ? 'col-span-2' : ''
+                    } ${
                       trackMode === tr.id
                         ? 'bg-[#DC2626] border-[#FEF08A] text-[#FFF8F6]'
                         : 'bg-[#2B090C] border-[#991B1B] text-[#FCA5A5] hover:bg-[#450A0A]'

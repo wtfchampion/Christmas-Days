@@ -120,6 +120,10 @@ export type CharacterArchetype =
   | 'lily'
   | 'uncle'
   | 'maya'
+  | 'aunt_clara'
+  | 'cousin_leo'
+  | 'neighbor_sam'
+  | 'nora'
   | 'cat';
 
 export type CharacterPose =

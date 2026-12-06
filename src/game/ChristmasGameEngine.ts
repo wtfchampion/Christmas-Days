@@ -204,7 +204,8 @@ export class ChristmasGameEngine {
   private treeMessed = false;
   private brokenLight = false;
   private secretCrateFound = false;
-  private nextEventTimer = 16;
+  private playElapsed = 0;
+  private nextEventTimer = 32;
   private nextPositiveTimer = 11;
   private positiveOpportunity: PositiveOpportunityKind = 'none';
   private snowTracksActive = false;
@@ -315,31 +316,39 @@ export class ChristmasGameEngine {
       name: string;
       archetype: GuestNPC['archetype'];
       angle: number;
-      playMode?: 'indoor' | 'snow' | 'later';
+      playMode?: 'indoor' | 'snow' | 'later' | 'street';
       startX?: number;
       startY?: number;
     }> = [
-      { id: 'grandma', name: 'Grandma Rose', archetype: 'grandma', angle: 2.6, playMode: 'indoor', startX: 224, startY: 146 },
-      { id: 'uncle', name: 'Uncle Arthur', archetype: 'uncle', angle: -0.5, playMode: 'indoor', startX: 274, startY: 212 },
-      { id: 'lily', name: 'Little Lily', archetype: 'lily', angle: 2.0, playMode: 'snow', startX: 36, startY: 218 },
-      { id: 'maya', name: 'Maya', archetype: 'maya', angle: 3.4, playMode: 'snow', startX: 84, startY: 244 },
-      { id: 'dad', name: 'Dad Thomas', archetype: 'dad', angle: 0.4, playMode: 'later' },
-      { id: 'mom', name: 'Mom Clara', archetype: 'mom', angle: 1.3, playMode: 'later' },
+      { id: 'grandma', name: 'Grandma Rose', archetype: 'grandma', angle: 2.55, playMode: 'indoor', startX: 224, startY: 146 },
+      { id: 'uncle', name: 'Uncle Arthur', archetype: 'uncle', angle: -0.45, playMode: 'indoor', startX: 274, startY: 212 },
+      { id: 'lily', name: 'Little Lily', archetype: 'lily', angle: 1.95, playMode: 'snow', startX: 36, startY: 218 },
+      { id: 'maya', name: 'Maya', archetype: 'maya', angle: 3.35, playMode: 'snow', startX: 84, startY: 244 },
+      { id: 'dad', name: 'Dad Thomas', archetype: 'dad', angle: 0.35, playMode: 'later' },
+      { id: 'mom', name: 'Mom Clara', archetype: 'mom', angle: 1.15, playMode: 'later' },
+      { id: 'aunt_clara', name: 'Aunt Clara', archetype: 'aunt_clara', angle: 2.95, playMode: 'street' },
+      { id: 'cousin_leo', name: 'Cousin Leo', archetype: 'cousin_leo', angle: -1.15, playMode: 'street' },
+      { id: 'neighbor_sam', name: 'Neighbor Sam', archetype: 'neighbor_sam', angle: -2.05, playMode: 'street' },
+      { id: 'nora', name: 'Little Nora', archetype: 'nora', angle: 0.78, playMode: 'street' },
     ];
 
     return list.map((g, idx) => {
-      const arrived = allArrived || g.playMode !== 'later';
+      const arrived = allArrived || g.playMode === 'indoor' || g.playMode === 'snow';
+      const ringRadius = idx % 2 === 0 ? 40 : 56;
       const x = allArrived
-        ? 420 + Math.cos(g.angle) * 38
-        : g.playMode !== 'later' && g.startX !== undefined
+        ? 420 + Math.cos(g.angle) * ringRadius
+        : g.playMode !== 'later' && g.playMode !== 'street' && g.startX !== undefined
         ? g.startX
         : -16;
       const y = allArrived
-        ? 172 + Math.sin(g.angle) * 28
-        : g.playMode !== 'later' && g.startY !== undefined
+        ? 172 + Math.sin(g.angle) * (ringRadius * 0.72)
+        : g.playMode !== 'later' && g.playMode !== 'street' && g.startY !== undefined
         ? g.startY
-        : 156 + (idx % 2) * 12;
+        : g.playMode === 'street'
+        ? 94
+        : 154;
       const isSnow = !allArrived && g.playMode === 'snow';
+      const isStreet = !allArrived && g.playMode === 'street';
       return {
         id: g.id,
         name: g.name,
@@ -353,9 +362,9 @@ export class ChristmasGameEngine {
         pose: allArrived ? (idx % 2 === 0 ? 'cocoa' : 'cheer') : isSnow ? 'snowball' : 'idle',
         arrived,
         bubble: isSnow ? 'snow' : 'none',
-        stateTimer: 1.2 + idx * 0.6,
+        stateTimer: 1.2 + idx * 0.5,
         orbitAngle: g.angle,
-        activity: isSnow ? 'snow_play' : 'idle',
+        activity: isSnow ? 'snow_play' : isStreet ? 'street_enter' : 'idle',
       };
     });
   }
@@ -501,7 +510,8 @@ export class ChristmasGameEngine {
     this.treeMessed = false;
     this.brokenLight = false;
     this.secretCrateFound = false;
-    this.nextEventTimer = mode === 'festive' ? 16 : 24;
+    this.playElapsed = 0;
+    this.nextEventTimer = mode === 'festive' ? 32 : 44;
     this.nextPositiveTimer = 9;
     this.positiveOpportunity = 'none';
     this.snowTracksActive = false;
@@ -673,16 +683,17 @@ export class ChristmasGameEngine {
     // Bring outdoor snow-playing guests inside to gather around the tree!
     for (const g of this.guests) {
       if (g.arrived && g.id !== 'trouble_cat') {
+        const ringR = g.id === 'lily' || g.id === 'maya' ? 48 : 38;
         g.activity = 'finale_tree';
-        g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * 42));
-        g.targetY = Math.max(122, Math.min(270, ty + Math.sin(g.orbitAngle) * 30));
+        g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * ringR));
+        g.targetY = Math.max(122, Math.min(270, ty + Math.sin(g.orbitAngle) * (ringR * 0.72)));
         g.bubble = 'tree';
       }
     }
 
     audioEngine.startMusic();
     audioEngine.playBell();
-    this.addToast(WORLD_W / 2, 84, 'Guests Are Arriving!', '#FEF08A');
+    this.addToast(WORLD_W / 2, 84, 'Family & Street Neighbors Arriving!', '#FEF08A');
     this.emitHud();
   }
 
@@ -1150,7 +1161,11 @@ export class ChristmasGameEngine {
         this.rotateSelected();
         return;
       }
-      if ((code === 'Space' || code === 'KeyE') && !e.repeat) {
+      if (code === 'KeyE' && !e.repeat) {
+        this.triggerSnowmanKey();
+        return;
+      }
+      if (code === 'Space' && !e.repeat) {
         this.triggerInteract();
         return;
       }
@@ -1209,9 +1224,14 @@ export class ChristmasGameEngine {
         return;
       }
       this.pendingAction = null;
+      let cx = Math.max(14, Math.min(HOUSE_BOUNDS.maxX, wx));
+      if (Math.abs(cx - DOOR_X) <= 3 && (wy < 134 || wy > 168)) {
+        cx = wx < DOOR_X ? DOOR_X - 6 : DOOR_X + 6;
+      }
+      const minY = cx < DOOR_X ? 114 : HOUSE_BOUNDS.minY;
       this.player.clickTarget = {
-        x: Math.max(14, Math.min(HOUSE_BOUNDS.maxX, wx)),
-        y: Math.max(106, Math.min(HOUSE_BOUNDS.maxY, wy)),
+        x: cx,
+        y: Math.max(minY, Math.min(HOUSE_BOUNDS.maxY, wy)),
       };
       this.emitHud();
       return;
@@ -1271,9 +1291,9 @@ export class ChristmasGameEngine {
     }
 
     // 3. Check Broken String Light on right back wall
-    if (this.brokenLight && wx > 395 && wx < 515 && wy < 96) {
+    if (this.brokenLight && wx >= 390 && wx <= 532 && wy >= 6 && wy <= 98) {
       this.pendingAction = { kind: 'broken_light' };
-      this.player.clickTarget = { x: 428, y: 112 };
+      this.player.clickTarget = { x: 458, y: 112 };
       return;
     }
 
@@ -1339,10 +1359,15 @@ export class ChristmasGameEngine {
       }
     }
 
-    // Otherwise walk to clicked position
+    // Otherwise walk to clicked position (clamped cleanly for outdoor yard vs indoor cabin)
+    let clampedX = Math.max(14, Math.min(HOUSE_BOUNDS.maxX, wx));
+    if (Math.abs(clampedX - DOOR_X) <= 3 && (wy < 134 || wy > 168)) {
+      clampedX = wx < DOOR_X ? DOOR_X - 6 : DOOR_X + 6;
+    }
+    const minY = clampedX < DOOR_X ? 114 : HOUSE_BOUNDS.minY;
     this.player.clickTarget = {
-      x: Math.max(14, Math.min(HOUSE_BOUNDS.maxX, wx)),
-      y: Math.max(106, Math.min(HOUSE_BOUNDS.maxY, wy)),
+      x: clampedX,
+      y: Math.max(minY, Math.min(HOUSE_BOUNDS.maxY, wy)),
     };
     this.emitHud();
   };
@@ -1613,6 +1638,7 @@ export class ChristmasGameEngine {
 
     if (this.state !== 'PLAYING') return;
 
+    this.playElapsed += dt;
     this.updatePlayer(dt);
     this.updateCustomSnowmanAndProps(dt);
     this.updateGuests(dt);
@@ -1657,11 +1683,23 @@ export class ChristmasGameEngine {
   }
 
   private updateRoadPassersby(dt: number): void {
-    // Calm, sparse pedestrian traffic along the top snowy lane above the fence & trees (max 1 at a time)
+    // During finale street arrivals, stop spawning extra passersby so incoming guests take focus cleanly
+    const allowSpawn = this.state !== 'FINALE' && this.state !== 'CELEBRATION';
     if (this.roadPassersby.length === 0) {
+      if (!allowSpawn) return;
       this.nextPasserbyTimer -= dt;
       if (this.nextPasserbyTimer <= 0) {
-        const archetypes: RoadPasserby['archetype'][] = ['dad', 'mom', 'uncle', 'grandma', 'maya'];
+        const archetypes: RoadPasserby['archetype'][] = [
+          'dad',
+          'mom',
+          'uncle',
+          'grandma',
+          'maya',
+          'aunt_clara',
+          'cousin_leo',
+          'neighbor_sam',
+          'nora',
+        ];
         const pick = archetypes[Math.floor(Math.random() * archetypes.length)];
         const dirX: -1 | 1 = Math.random() < 0.5 ? 1 : -1;
         this.roadPassersby.push({
@@ -1808,16 +1846,21 @@ export class ChristmasGameEngine {
     this.nextEventTimer -= dt;
     if (this.nextEventTimer > 0) return;
 
+    const fuseMinDelay = this.mode === 'festive' ? 52 : 66;
+    const canTriggerFuseNow = this.playElapsed >= fuseMinDelay;
     this.nextEventTimer = this.mode === 'festive' ? 28 : 42;
 
     const hasTree = this.furniture.some((f) => f.type === 'tree' && f.placed);
-    const pool: RandomEventKind[] = ['power_out', 'broken_light'];
+    const pool: RandomEventKind[] = canTriggerFuseNow
+      ? ['power_out', 'broken_light']
+      : ['broken_light'];
     if (hasTree) pool.push('cat_tree_mess');
 
-    // Guarantee Power Outage triggers at least once every playthrough!
-    const pick: RandomEventKind = !this.powerOutTriggeredOnce
-      ? 'power_out'
-      : pool[Math.floor(Math.random() * pool.length)];
+    // Guarantee Power Outage triggers once, but wait until later in the prep phase (not right at start!)
+    const pick: RandomEventKind =
+      canTriggerFuseNow && !this.powerOutTriggeredOnce
+        ? 'power_out'
+        : pool[Math.floor(Math.random() * pool.length)];
 
     if (pick === 'power_out') {
       this.triggerPowerOutage();
@@ -1905,20 +1948,41 @@ export class ChristmasGameEngine {
       this.player.vx = (dx / len) * speed;
       this.player.vy = (dy / len) * speed;
     } else if (this.player.clickTarget) {
+      const px = this.player.x;
+      const py = this.player.y;
       let tx = this.player.clickTarget.x;
       let ty = this.player.clickTarget.y;
-      const crossing =
-        (this.player.x < DOOR_X - 4 && tx > DOOR_X + 6) ||
-        (this.player.x > DOOR_X + 6 && tx < DOOR_X - 4);
-      if (crossing && (this.player.y < 134 || this.player.y > 168)) {
-        tx = DOOR_X;
-        ty = DOOR_Y;
+      let routingViaDoor = false;
+
+      const onOppositeSides =
+        (px < DOOR_X && tx >= DOOR_X) || (px > DOOR_X && tx <= DOOR_X);
+
+      if (onOppositeSides) {
+        const dxLine = tx - px;
+        const tHit = Math.abs(dxLine) > 0.001 ? (DOOR_X - px) / dxLine : 0.5;
+        const crossY = py + tHit * (ty - py);
+        const lineSafeThroughDoor =
+          tHit >= 0 && tHit <= 1 && crossY >= 136 && crossY <= 164;
+
+        if (!lineSafeThroughDoor) {
+          routingViaDoor = true;
+          const inDoorBand = py >= 138 && py <= 162;
+          if (!inDoorBand) {
+            // Stage 1: Walk to the doorway entry threshold on our current side without touching the wall
+            tx = px < DOOR_X ? DOOR_X - 10 : DOOR_X + 10;
+            ty = DOOR_Y;
+          } else {
+            // Stage 2: Step horizontally through the doorway onto the target side threshold
+            tx = tx < DOOR_X ? DOOR_X - 10 : DOOR_X + 10;
+            ty = DOOR_Y;
+          }
+        }
       }
 
-      const vx = tx - this.player.x;
-      const vy = ty - this.player.y;
+      const vx = tx - px;
+      const vy = ty - py;
       const dist = Math.hypot(vx, vy);
-      if (dist <= 4 && !crossing) {
+      if (dist <= 4 && !routingViaDoor) {
         this.player.clickTarget = null;
         this.player.vx = 0;
         this.player.vy = 0;
@@ -1973,48 +2037,62 @@ export class ChristmasGameEngine {
     // Move player to tree circle
     this.updatePlayer(dt);
 
-    // 2. Spawn remaining guests one-by-one walking in through the door!
+    // 2. Spawn remaining family & street-lane neighbors walking right into the warm cabin!
     const nextUnarrived = this.guests.find((g) => !g.arrived && g.id !== 'trouble_cat');
     if (nextUnarrived) {
       this.guestSpawnTimer -= dt;
       if (this.guestSpawnTimer <= 0) {
+        const fromStreet = nextUnarrived.activity === 'street_enter';
         nextUnarrived.arrived = true;
-        nextUnarrived.x = 110;
-        nextUnarrived.y = DOOR_Y;
+        if (fromStreet) {
+          nextUnarrived.x = -8;
+          nextUnarrived.y = 94;
+          nextUnarrived.activity = 'street_enter';
+        } else {
+          nextUnarrived.x = 84;
+          nextUnarrived.y = DOOR_Y;
+          nextUnarrived.activity = 'finale_tree';
+        }
         const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
         const tx = tree ? tree.x : 440;
         const ty = tree ? tree.y : 176;
-        nextUnarrived.activity = 'finale_tree';
-        nextUnarrived.targetX = Math.max(200, Math.min(510, tx + Math.cos(nextUnarrived.orbitAngle) * 42));
-        nextUnarrived.targetY = Math.max(122, Math.min(270, ty + Math.sin(nextUnarrived.orbitAngle) * 30));
+        const ringR = fromStreet ? 54 : 38;
+        nextUnarrived.targetX = Math.max(200, Math.min(510, tx + Math.cos(nextUnarrived.orbitAngle) * ringR));
+        nextUnarrived.targetY = Math.max(122, Math.min(270, ty + Math.sin(nextUnarrived.orbitAngle) * (ringR * 0.72)));
+        nextUnarrived.bubble = 'heart';
         this.doorOpenTimer = 0.8;
         audioEngine.playBell();
-        this.addToast(132, 128, `${nextUnarrived.name} Arrived!`, '#FFF8F6');
+        this.addToast(
+          fromStreet ? 88 : 132,
+          fromStreet ? 84 : 128,
+          `${nextUnarrived.name} Arrived!`,
+          '#FFF8F6'
+        );
         this.guestSpawnIndex++;
-        this.guestSpawnTimer = 1.05;
+        this.guestSpawnTimer = 0.85;
         this.emitHud();
       }
     }
 
     this.updateGuests(dt);
 
-    // 3. Once all guests have entered, open presents & celebrate!
+    // 3. Once all guests have entered the cabin, open presents & celebrate!
     this.finaleStageTimer += dt;
-    const allHumansArrived = this.guests
+    const allHumansInside = this.guests
       .filter((g) => g.id !== 'trouble_cat')
-      .every((g) => g.arrived);
-    if (allHumansArrived && this.finaleStageTimer > 6.8 && !this.giftsOpened) {
+      .every((g) => g.arrived && g.x > DOOR_X + 12);
+    if (allHumansInside && this.finaleStageTimer > 7.4 && !this.giftsOpened) {
       this.giftsOpened = true;
       audioEngine.playDayComplete();
       const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
       const tx = tree ? tree.x : 440;
       const ty = tree ? tree.y : 176;
-      this.spawnConfetti(tx, ty - 20, 42);
+      this.spawnConfetti(tx, ty - 20, 46);
       this.addToast(tx, ty - 38, 'Presents Opened! Merry Christmas!', '#FEF08A');
       this.emitHud();
     }
 
-    if (this.giftsOpened && this.finaleStageTimer > 8.6) {
+    if (this.giftsOpened && this.finaleStageTimer > 9.2) {
       this.state = 'CELEBRATION';
       this.targetCamZoom = 0.94;
       this.targetCamX = WORLD_W / 2 - 4;
@@ -2157,6 +2235,10 @@ export class ChristmasGameEngine {
       mom: { dx: 14, y: 134 },
       lily: { dx: -36, y: 132 },
       maya: { dx: 36, y: 132 },
+      aunt_clara: { dx: -44, y: 124 },
+      cousin_leo: { dx: 44, y: 124 },
+      neighbor_sam: { dx: -18, y: 146 },
+      nora: { dx: 18, y: 146 },
     };
     const fpSlot = fireplaceSlotMap[g.id] ?? { dx: 0, y: 128 };
 
@@ -2279,30 +2361,42 @@ export class ChristmasGameEngine {
       const isRestingAtSpot =
         g.activity === 'waiting' || g.activity === 'eating_wait';
 
-      // Route safely through doorway if crossing between outside yard and cabin interior
+      // Route smoothly along upper snowy street -> gate -> porch -> doorway -> cabin interior!
       let moveX = g.targetX;
       let moveY = g.targetY;
-      const crossingDoorway =
-        (g.x < DOOR_X + 4 && g.targetX > DOOR_X + 6) ||
-        (g.x > DOOR_X - 4 && g.targetX < DOOR_X - 6);
-      if (crossingDoorway && (g.y < 138 || g.y > 166)) {
-        moveX = DOOR_X;
-        moveY = DOOR_Y;
+      if (g.x < DOOR_X && g.y < 116 && g.targetX > DOOR_X) {
+        if (g.x < 118) {
+          moveX = 124;
+          moveY = 94;
+        } else {
+          moveX = 124;
+          moveY = DOOR_Y;
+        }
+      } else {
+        const crossingDoorway =
+          (g.x < DOOR_X + 4 && g.targetX > DOOR_X + 6) ||
+          (g.x > DOOR_X - 4 && g.targetX < DOOR_X - 6);
+        if (crossingDoorway && (g.y < 138 || g.y > 166)) {
+          moveX = DOOR_X;
+          moveY = DOOR_Y;
+        }
       }
 
-      if (Math.abs(g.x - DOOR_X) < 14) {
+      if (Math.abs(g.x - DOOR_X) < 14 && g.y > 124) {
         this.doorOpenTimer = Math.max(this.doorOpenTimer, 0.45);
       }
 
       const dx = moveX - g.x;
       const dy = moveY - g.y;
       const dist = Math.hypot(dx, dy);
+      const guestSpeed =
+        g.activity === 'street_enter' || g.activity === 'finale_tree' ? 74 : 56;
 
       if (!isRestingAtSpot && dist > 3) {
         // Gentle steering away from overlapping guests ONLY while actively walking
         let sepX = 0;
         let sepY = 0;
-        if (dist > 10) {
+        if (dist > 10 && g.x > DOOR_X) {
           for (const other of this.guests) {
             if (!other.arrived || other.id === g.id || other.id === 'trouble_cat') continue;
             const ox = g.x - other.x;
@@ -2314,8 +2408,8 @@ export class ChristmasGameEngine {
             }
           }
         }
-        g.x += ((dx / dist) * 56 + sepX) * dt;
-        g.y += ((dy / dist) * 56 + sepY) * dt;
+        g.x += ((dx / dist) * guestSpeed + sepX) * dt;
+        g.y += ((dy / dist) * guestSpeed + sepY) * dt;
         g.walkPhase += dt * 5;
         g.facing = dx >= 0 ? 1 : -1;
         g.pose = 'walk';
@@ -2440,7 +2534,7 @@ export class ChristmasGameEngine {
       this.brokenLight = false;
       this.score += 80;
       audioEngine.playServeJoy();
-      this.addToast(430, 62, 'Lights Fixed!', '#FEF08A');
+      this.addToast(458, 60, 'Wall Lights Fixed!', '#FEF08A');
       this.emitHud();
     } else if (act.kind === 'fix_tree' && this.treeMessed) {
       this.treeMessed = false;
@@ -2491,6 +2585,30 @@ export class ChristmasGameEngine {
     this.emitHud();
   }
 
+  private triggerSnowmanKey(): void {
+    if (
+      this.state !== 'PLAYING' ||
+      this.fusePuzzleOpen ||
+      this.pianoModalOpen ||
+      this.snowmanModalOpen ||
+      this.albumModalOpen
+    ) {
+      return;
+    }
+
+    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 34) {
+      if (this.customSnowman.built) {
+        this.openSnowmanModal();
+      } else {
+        this.advanceSnowballRoll(26);
+        audioEngine.playPickup();
+      }
+      return;
+    }
+
+    this.triggerInteract();
+  }
+
   public triggerInteract(): void {
     if (
       (this.state !== 'PLAYING' && this.state !== 'CELEBRATION') ||
@@ -2528,11 +2646,11 @@ export class ChristmasGameEngine {
     }
 
     // 3. Fix Broken String Light if near right back wall
-    if (this.brokenLight && this.player.x > 380 && this.player.y < 126) {
+    if (this.brokenLight && this.player.x > 365 && this.player.y < 148) {
       this.brokenLight = false;
       this.score += 80;
       audioEngine.playServeJoy();
-      this.addToast(430, 60, 'Lights Fixed!', '#FEF08A');
+      this.addToast(458, 60, 'Wall Lights Fixed!', '#FEF08A');
       this.emitHud();
       return;
     }
@@ -2599,8 +2717,8 @@ export class ChristmasGameEngine {
       }
     }
 
-    // 6. Near Fireplace empty-handed -> Hang Stockings!
-    if (!this.stockingsHung && Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 38) {
+    // 6. Near Fireplace empty-handed -> Hang Stockings, or remind to grab firewood outside!
+    if (!this.stockingsHung && Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 42) {
       this.stockingsHung = true;
       this.score += 80;
       audioEngine.playServeJoy();
@@ -2608,12 +2726,21 @@ export class ChristmasGameEngine {
       this.emitHud();
       return;
     }
+    if (
+      !this.fireplaceLit &&
+      this.player.carrying.kind === 'none' &&
+      Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 42
+    ) {
+      audioEngine.playPickup();
+      this.addToast(FIREPLACE_POS.x, 74, 'Grab Firewood Logs Outside by Porch!', '#FDE68A');
+      return;
+    }
 
     // 7. Near Windows -> Decorate Windows!
     if (
       !this.windowsDecorated &&
-      (Math.hypot(this.player.x - 227, this.player.y - 108) < 32 ||
-        Math.hypot(this.player.x - 463, this.player.y - 108) < 32)
+      (Math.hypot(this.player.x - 227, this.player.y - 108) < 36 ||
+        Math.hypot(this.player.x - 463, this.player.y - 108) < 36)
     ) {
       this.windowsDecorated = true;
       this.score += 100;
@@ -2640,16 +2767,7 @@ export class ChristmasGameEngine {
       return;
     }
 
-    // 8c. Custom Snowman (Roll or Style!)
-    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 28) {
-      if (this.customSnowman.built) {
-        this.openSnowmanModal();
-      } else {
-        this.advanceSnowballRoll(26);
-        audioEngine.playPickup();
-      }
-      return;
-    }
+    // 8c. (Custom Snowman is bound to [E] / clicking directly so Space never steals crate pickups!)
 
     // 8d. Grandma's Old Photo Album
     const grandma = this.guests.find((g) => g.id === 'grandma');
@@ -2771,11 +2889,11 @@ export class ChristmasGameEngine {
     if (this.treeMessed && tree && Math.hypot(this.player.x - tree.x, this.player.y - tree.y) < 56) {
       return 'Press SPACE · Fix Sparking Tree!';
     }
-    if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 34) {
+    if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 42) {
       return 'Space / Click · Fix Fuse Box!';
     }
-    if (this.brokenLight && this.player.x > 380 && this.player.y < 126) {
-      return 'Space / Click · Replace Broken Bulb!';
+    if (this.brokenLight && this.player.x > 365 && this.player.y < 148) {
+      return 'Space / Click · Fix Broken Wall Lights!';
     }
 
     if (this.player.carrying.kind === 'crate') {
@@ -2789,13 +2907,16 @@ export class ChristmasGameEngine {
         : 'Carry Firewood Logs Inside to Fireplace';
     }
 
-    if (!this.stockingsHung && Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 38) {
+    if (!this.stockingsHung && Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 42) {
       return 'Space · Hang Christmas Stockings!';
+    }
+    if (!this.fireplaceLit && Math.hypot(this.player.x - FIREPLACE_POS.x, this.player.y - 110) < 42) {
+      return 'Grab Firewood Outside (Porch Woodpile) to Light Fire!';
     }
     if (
       !this.windowsDecorated &&
-      (Math.hypot(this.player.x - 227, this.player.y - 108) < 32 ||
-        Math.hypot(this.player.x - 463, this.player.y - 108) < 32)
+      (Math.hypot(this.player.x - 227, this.player.y - 108) < 36 ||
+        Math.hypot(this.player.x - 463, this.player.y - 108) < 36)
     ) {
       return 'Space · Decorate Window Curtains & Wreaths!';
     }
@@ -2805,10 +2926,17 @@ export class ChristmasGameEngine {
     if (this.snowTracksActive && !this.sleighDiscovered && Math.hypot(this.player.x - SLEIGH_POS.x, this.player.y - SLEIGH_POS.y) < 34) {
       return 'Space / Click · Uncover Old Family Sleigh!';
     }
-    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 28) {
+    for (const c of this.crates) {
+      if (c.status === 'outside' && (c.discovered ?? true)) {
+        if (Math.hypot(this.player.x - c.x, this.player.y - c.y) < 28) {
+          return `Space · Pick Up ${c.label}`;
+        }
+      }
+    }
+    if (Math.hypot(this.player.x - this.customSnowman.x, this.player.y - this.customSnowman.y) < 30) {
       return this.customSnowman.built
-        ? 'Space / Click · Style Your Custom Snowman!'
-        : `Push or Press Space · Roll Snowball (${Math.round(this.customSnowman.rollProgress)}%)`;
+        ? 'Press E · Customize Snowman!'
+        : `Push or Press E · Roll Snowball (${Math.round(this.customSnowman.rollProgress)}%)`;
     }
     const grandma = this.guests.find((g) => g.id === 'grandma');
     if (
@@ -2818,13 +2946,6 @@ export class ChristmasGameEngine {
       Math.hypot(this.player.x - grandma.x, this.player.y - grandma.y) < 32
     ) {
       return 'Space / Click · View Grandma’s Photo Album!';
-    }
-    for (const c of this.crates) {
-      if (c.status === 'outside' && (c.discovered ?? true)) {
-        if (Math.hypot(this.player.x - c.x, this.player.y - c.y) < 28) {
-          return `Space · Pick Up ${c.label}`;
-        }
-      }
     }
     for (const f of this.furniture) {
       if (
@@ -2885,6 +3006,20 @@ export class ChristmasGameEngine {
   }
 
   private draw(): void {
+    const checklist = this.getChecklist();
+    const cratesLeft = this.crates.filter(
+      (cr) => cr.status === 'outside' && (!cr.isSecret || cr.discovered)
+    ).length;
+    const corePrepDone =
+      cratesLeft === 0 &&
+      checklist.treePlaced &&
+      checklist.giftsUnderTree &&
+      checklist.tableAndChairsPlaced;
+    const urgentChoreMode =
+      this.state === 'PLAYING' &&
+      corePrepDone &&
+      (!this.fireplaceLit || !this.stockingsHung || !this.windowsDecorated);
+
     this.renderer.render(this.ctx, {
       time: this.elapsed,
       camX: this.camX,
@@ -2915,6 +3050,7 @@ export class ChristmasGameEngine {
       pianoPlayBeacon:
         this.state === 'CELEBRATION' && !this.pianoCompleted && !this.pianoModalOpen,
       customSnowman: this.customSnowman,
+      showSnowmanEHint: this.state === 'PLAYING' && this.customSnowman.built,
       snowmanProps: this.snowmanProps,
       snowTracksActive: this.snowTracksActive,
       sleighDiscovered: this.sleighDiscovered,
@@ -2935,6 +3071,12 @@ export class ChristmasGameEngine {
       dragWorldY: this.dragWorldY,
       dragValid: this.dragValid,
       selectedUid: this.selectedUid,
+      highlightFireplace: urgentChoreMode && !this.fireplaceLit,
+      highlightStockings: urgentChoreMode && !this.stockingsHung,
+      highlightWindows: urgentChoreMode && !this.windowsDecorated,
+      highlightWoodpile:
+        urgentChoreMode && !this.fireplaceLit && this.player.carrying.kind !== 'log',
+      urgentChoreMode,
     });
   }
 
@@ -2983,8 +3125,10 @@ export class ChristmasGameEngine {
       postcardFilter: this.postcardFilter,
       postcardCaption: this.postcardCaption,
       secretCrateFound: this.secretCrateFound,
-      cratesOutside: this.crates.filter((cr) => cr.status === 'outside').length,
-      totalCrates: this.crates.length,
+      cratesOutside: this.crates.filter(
+        (cr) => cr.status === 'outside' && (!cr.isSecret || cr.discovered)
+      ).length,
+      totalCrates: this.crates.filter((cr) => !cr.isSecret || cr.discovered).length,
       unpackedDockItems: this.furniture.filter((f) => !f.placed),
       placedCount: this.furniture.filter((f) => f.placed).length,
       selectedUid: this.selectedUid,

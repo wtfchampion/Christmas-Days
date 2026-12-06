@@ -63,6 +63,7 @@ export interface StardewRenderState {
   playerPoseOverride?: CharacterPose;
   pianoPlayBeacon?: boolean;
   customSnowman: CustomSnowmanState;
+  showSnowmanEHint?: boolean;
   snowmanProps: SnowmanPropPickup[];
   snowTracksActive: boolean;
   sleighDiscovered: boolean;
@@ -79,6 +80,11 @@ export interface StardewRenderState {
   dragWorldY: number;
   dragValid: boolean;
   selectedUid: string | null;
+  highlightFireplace?: boolean;
+  highlightStockings?: boolean;
+  highlightWindows?: boolean;
+  highlightWoodpile?: boolean;
+  urgentChoreMode?: boolean;
 }
 
 export const CHRISTMAS_CYCLE_PALETTE = [
@@ -260,8 +266,29 @@ export class StardewCabinRenderer {
     // 5b. Collectible Snowman Props on snow
     this.drawSnowmanProps(ctx, s.snowmanProps, t);
 
-    // 6. Y-Sorted Furniture + Custom Snowman + Guests + Player + Cat
+    // 6. Y-Sorted Furniture + Yard Props (Mailbox, Lantern, Porch Rail, Pines) + Snowman + Guests + Player
     const drawables: Array<{ y: number; draw: () => void }> = [];
+
+    drawables.push({
+      y: 138,
+      draw: () => this.drawYardLantern(ctx, t),
+    });
+    drawables.push({
+      y: 170,
+      draw: () => this.drawPorchSouthRail(ctx),
+    });
+    drawables.push({
+      y: 185,
+      draw: () => this.drawMailbox(ctx),
+    });
+    drawables.push({
+      y: 218,
+      draw: () => this.drawOutdoorSnowyPine(ctx, 132, 218, 0.95),
+    });
+    drawables.push({
+      y: 278,
+      draw: () => this.drawOutdoorSnowyPine(ctx, 132, 278, 0.85),
+    });
 
     for (const item of s.furniture) {
       if (!item.placed) continue;
@@ -275,7 +302,14 @@ export class StardewCabinRenderer {
 
     drawables.push({
       y: s.customSnowman.y,
-      draw: () => this.drawCustomSnowman(ctx, s.customSnowman, t),
+      draw: () =>
+        this.drawCustomSnowman(
+          ctx,
+          s.customSnowman,
+          t,
+          Boolean(s.showSnowmanEHint),
+          Math.hypot(s.player.x - s.customSnowman.x, s.player.y - s.customSnowman.y) < 34
+        ),
     });
 
     for (const g of s.guests) {
@@ -325,10 +359,14 @@ export class StardewCabinRenderer {
     // 9. Crafted Lighting Pass (reacts to Power Outage, Fireplace, Lamps & Light Theme!)
     this.applyLighting(ctx, t, s);
 
-    // 9b. Un-dimmed Bright Fuse Box Beacon when Power is Out
+    // 9b. Un-dimmed Bright Beacons for Active Emergencies & Pending Chores
     if (s.powerOut) {
       this.drawFuseBoxBeacon(ctx, t);
     }
+    if (s.brokenLight) {
+      this.drawBrokenLightBeacon(ctx, t);
+    }
+    this.drawChoreBeacons(ctx, t, s);
 
     // 10. Confetti, Guest Bubbles & Toasts
     this.drawConfetti(ctx, s.confetti);
@@ -454,15 +492,17 @@ export class StardewCabinRenderer {
     ctx.fillRect(62, 196, 46, 2);
     ctx.fillRect(26, 270, 56, 2);
 
-    // Stepping-stone Winter Garden Path curving to Porch Steps
+    // Stepping-stone Winter Garden Path curving to Exterior Porch Steps (x=98)
     const stones: Array<[number, number, number, number]> = [
-      [96, 148, 9, 6],
-      [83, 150, 10, 6],
-      [70, 154, 9, 6],
-      [56, 158, 10, 6],
-      [42, 162, 9, 5],
-      [27, 165, 10, 5],
-      [12, 168, 10, 5],
+      [86, 149, 9, 6],
+      [73, 152, 10, 6],
+      [60, 155, 9, 6],
+      [46, 159, 10, 6],
+      [32, 163, 9, 5],
+      [18, 166, 10, 5],
+      // Short snowy path connecting upper snowy street lane down onto the front porch
+      [122, 106, 9, 5],
+      [122, 118, 9, 5],
     ];
     for (const [sx, sy, sw, sh] of stones) {
       ctx.fillStyle = '#64748B';
@@ -513,48 +553,11 @@ export class StardewCabinRenderer {
       ctx.fillRect(fx - 0.5, 94.5, 5, 2.5);
     }
 
-    // 3. Detailed Layered Snowy Evergreen Pines in Yard
+    // 3. Distant Fence-Line Snowy Evergreen Pines (Yard Pines, Lantern & Mailbox render Y-sorted in drawables)
     this.drawOutdoorSnowyPine(ctx, 24, 106, 0.95);
     this.drawOutdoorSnowyPine(ctx, 84, 100, 0.88);
-    this.drawOutdoorSnowyPine(ctx, 130, 210, 0.95);
-    this.drawOutdoorSnowyPine(ctx, 132, 278, 0.85);
 
-    // 4. Vintage Cast-Iron Yard Lantern Post along the snowy path (x: 74, y: 138)
-    const lx = 74;
-    const ly = 138;
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
-    ctx.fillRect(lx - 4, ly + 2, 8, 3);
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(lx - 2, ly - 1, 4, 4);
-    ctx.fillRect(lx - 1, ly - 22, 2, 22);
-    ctx.fillRect(lx - 3, ly - 24, 6, 3);
-    // Warm glowing lantern housing + snow cap
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(lx - 3.5, ly - 31, 7, 8);
-    const lGlow = Math.sin(t * 7) > -0.2 ? '#FEF08A' : '#FACC15';
-    ctx.fillStyle = lGlow;
-    ctx.fillRect(lx - 2, ly - 29.5, 4, 5);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(lx - 3.5, ly - 32.5, 7, 2);
-
-    // 5. Cute Snow-Dusted Red Christmas Mailbox beside Porch (x: 118, y: 176)
-    const mbx = 120;
-    const mby = 178;
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.25)';
-    ctx.fillRect(mbx - 4, mby + 1, 8, 3);
-    ctx.fillStyle = '#241006';
-    ctx.fillRect(mbx - 1.5, mby - 9, 3, 11);
-    ctx.fillStyle = '#7C3E18';
-    ctx.fillRect(mbx - 1, mby - 9, 2, 10);
-    ctx.fillStyle = '#1E0F0A';
-    ctx.fillRect(mbx - 5.5, mby - 15.5, 11, 7.5);
-    ctx.fillStyle = '#DC2626';
-    ctx.fillRect(mbx - 5, mby - 15, 10, 6.5);
-    ctx.fillStyle = '#FFF8F6';
-    ctx.fillRect(mbx + 2, mby - 17, 1.5, 4);
-    ctx.fillRect(mbx - 5, mby - 16, 10, 2); // snow cap
-
-    // 6. Fresh Snow Footprints Trail & Restored Old Family Sleigh (Positive Opportunity!)
+    // 4. Fresh Snow Footprints Trail & Restored Old Family Sleigh (Positive Opportunity!)
     this.drawFamilySleighAndTracks(ctx, t, s);
 
     // Firewood Shelter Rack + Split Oak Logs + Chopping Stump & Hatchet
@@ -619,17 +622,6 @@ export class StardewCabinRenderer {
     ctx.fillStyle = '#78350F';
     ctx.fillRect(wx - 16, wy - 6, 1.5, 4);
 
-    // Gentle bouncing indicator above woodpile when fireplace is still cold
-    if (!s.fireplaceLit && s.player.carrying.kind === 'none') {
-      const bob = Math.round(Math.sin(t * 5) * 1.5);
-      ctx.fillStyle = '#1E0F0A';
-      ctx.fillRect(wx - 2.5, wy - 17.5 + bob, 5, 5);
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(wx - 2, wy - 17 + bob, 4, 4);
-      ctx.fillStyle = '#EF4444';
-      ctx.fillRect(wx - 1, wy - 16 + bob, 2, 2);
-    }
-
     // Sparkling Mystery Snowdrift Mound (Hidden Crate!)
     if (!secretFound) {
       const mx = SECRET_MOUND_POS.x;
@@ -648,33 +640,226 @@ export class StardewCabinRenderer {
       }
     }
 
-    // Wooden Front Porch & Steps leading into Cabin Door
-    ctx.fillStyle = '#6B3E26';
-    ctx.fillRect(116, 134, 34, 34);
-    ctx.fillStyle = '#8F5322';
-    ctx.fillRect(118, 136, 30, 30);
-    ctx.fillStyle = '#4A2B18';
-    ctx.fillRect(108, 142, 8, 22);
-    // Warm porch lantern
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(128, 114, 6, 7);
-    ctx.fillStyle = Math.sin(t * 8) > 0 ? '#FEF08A' : '#FACC15';
-    ctx.fillRect(129, 115, 4, 5);
+    // Crafted Wooden Front Porch Deck & 3-Tier Exterior Stairs leading into Cabin Door
+    this.drawFrontPorchAndStairs(ctx, t);
+  }
 
-    // Front Doorway (x=146..156, y=126..170)
-    ctx.fillStyle = '#2B160C';
-    ctx.fillRect(144, 124, 12, 46);
-    if (doorOpenTimer > 0) {
-      ctx.fillStyle = '#F59E0B';
-      ctx.fillRect(145, 126, 10, 42);
-    } else {
-      ctx.fillStyle = '#7C4B30';
-      ctx.fillRect(145, 126, 9, 42);
-      ctx.fillStyle = '#15803D';
-      ctx.fillRect(147, 136, 5, 5);
-      ctx.fillStyle = '#DC2626';
-      ctx.fillRect(148, 140, 3, 2);
+  private drawFrontPorchAndStairs(
+    ctx: CanvasRenderingContext2D,
+    t: number
+  ): void {
+    // 1. Stone Threshold Pad at the foot of the exterior stairs
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(93, 141, 7, 22);
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillRect(94, 142, 5, 20);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(94, 142, 5, 2);
+    ctx.fillStyle = '#64748B';
+    ctx.fillRect(94, 151, 5, 1);
+
+    // 2. Soft snow ground shadow beneath Porch & Stairs
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.fillRect(98, 163, 19, 5);
+    ctx.fillRect(116, 171, 35, 4);
+
+    // 3. Porch Under-Skirt / Foundation Apron (y: 168..173)
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(116, 167, 34, 6);
+    ctx.fillStyle = '#5A2C10';
+    ctx.fillRect(117, 168, 32, 4);
+    for (let sx = 119; sx < 149; sx += 5) {
+      ctx.fillStyle = '#3B1B09';
+      ctx.fillRect(sx, 168, 1.5, 4);
     }
+    // Snow drift tucked neatly along porch foundation base
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(117, 171.5, 32, 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(119, 171, 14, 1.5);
+    ctx.fillRect(137, 171, 11, 1.5);
+
+    // 4. Raised Porch Timber Deck (x: 116..150, y: 134..168)
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(115, 133, 35, 36);
+    const porchCols = ['#A86231', '#9C5624', '#B86E34', '#8E4D1F'];
+    for (let col = 0; col < 8; col++) {
+      const px = 116 + col * 4.25;
+      ctx.fillStyle = porchCols[col % porchCols.length];
+      ctx.fillRect(Math.round(px), 135, 4, 32);
+      ctx.fillStyle = '#693716';
+      ctx.fillRect(Math.round(px) + 3, 135, 1, 32);
+    }
+    // Warm sunlit top plank highlight & front edge bevel
+    ctx.fillStyle = '#DF9F54';
+    ctx.fillRect(116, 135, 33, 1.5);
+    ctx.fillStyle = '#C67B42';
+    ctx.fillRect(116, 165, 33, 2);
+    // Festive crimson welcome mat on porch in front of doorway
+    ctx.fillStyle = '#450A0A';
+    ctx.fillRect(137, 143, 11, 17);
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(138, 144, 9, 15);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(139, 145, 7, 1);
+    ctx.fillRect(139, 157, 7, 1);
+
+    // 5. North Porch Railing + Snow-Capped Newel Posts
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(115, 131, 34, 5);
+    ctx.fillStyle = '#7C3E18';
+    ctx.fillRect(116, 132, 32, 3);
+    ctx.fillStyle = '#B86E34';
+    ctx.fillRect(116, 132, 32, 1.5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(116, 130.5, 32, 1.5);
+    // North corner post
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(115, 129, 5, 10);
+    ctx.fillStyle = '#9C5624';
+    ctx.fillRect(116, 130, 3, 8);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(115, 128, 5, 2);
+
+    // 6. Upgraded 3-Tier Exterior Wooden Staircase (x: 98..116, y: 138..164)
+    const steps: Array<{ x: number; y: number; w: number; h: number; topCol: string; riserCol: string }> = [
+      { x: 110, y: 139, w: 6, h: 23, topCol: '#B86E34', riserCol: '#693716' },
+      { x: 104, y: 140, w: 6, h: 22, topCol: '#A86231', riserCol: '#5A2C10' },
+      { x: 98, y: 141, w: 6, h: 21, topCol: '#9C5624', riserCol: '#4A220B' },
+    ];
+    for (let idx = 0; idx < steps.length; idx++) {
+      const st = steps[idx];
+      // Outer dark pixel outline + riser drop
+      ctx.fillStyle = '#241006';
+      ctx.fillRect(st.x - 1, st.y - 1, st.w + 2, st.h + 4);
+      // Horizontal stair tread plank face
+      ctx.fillStyle = st.topCol;
+      ctx.fillRect(st.x, st.y, st.w - 1, st.h);
+      // Warm left bevel highlight on each step edge so depth reads clearly
+      ctx.fillStyle = '#DF9F54';
+      ctx.fillRect(st.x, st.y, 1.5, st.h);
+      // Plank grain seams across each tread
+      ctx.fillStyle = '#703712';
+      for (let py = st.y + 4; py < st.y + st.h - 1; py += 5) {
+        ctx.fillRect(st.x + 1, py, st.w - 2, 1);
+      }
+      // Shadowed vertical riser edge on the left & bottom lip
+      ctx.fillStyle = st.riserCol;
+      ctx.fillRect(st.x - 1, st.y + 1, 1.5, st.h + 1);
+      ctx.fillRect(st.x, st.y + st.h, st.w, 2);
+      // Subtle winter frost/snow tufts along outer step corners
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(st.x, st.y, 3, 2);
+      ctx.fillRect(st.x, st.y + st.h - 2, 3, 2);
+    }
+
+    // Stepped Wooden Stair Handrails / Stringers + Snow-Capped Foot Posts
+    // Top rail (y=137..140)
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(97, 137, 20, 4);
+    ctx.fillStyle = '#8F5127';
+    ctx.fillRect(98, 138, 18, 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(98, 136.5, 18, 1.5);
+    // Top-foot newel post
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(96, 135, 4.5, 7);
+    ctx.fillStyle = '#A86231';
+    ctx.fillRect(97, 136, 2.5, 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(96, 134, 4.5, 2);
+
+    // Bottom rail (y=161..165)
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(97, 161, 20, 4);
+    ctx.fillStyle = '#7C3E18';
+    ctx.fillRect(98, 162, 18, 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(98, 160.5, 18, 1.5);
+    // Bottom-foot newel post
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(96, 159, 4.5, 8);
+    ctx.fillStyle = '#9C5624';
+    ctx.fillRect(97, 160, 2.5, 6);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(96, 158, 4.5, 2);
+
+    // Warm hanging porch lantern beside cabin doorway
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(132, 114, 6, 7);
+    ctx.fillStyle = Math.sin(t * 8) > 0 ? '#FEF08A' : '#FACC15';
+    ctx.fillRect(133, 115, 4, 5);
+  }
+
+  private drawPorchSouthRail(ctx: CanvasRenderingContext2D): void {
+    // South porch railing + corner post drawn in Y-sorted drawables so characters depth-sort around it
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(115, 165, 34, 4.5);
+    ctx.fillStyle = '#7C3E18';
+    ctx.fillRect(116, 166, 32, 2.5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(116, 164.5, 32, 1.5);
+
+    // Front-left corner post with tiny festive holly ribbon
+    ctx.fillStyle = '#2B1408';
+    ctx.fillRect(115, 161, 5, 11);
+    ctx.fillStyle = '#9C5624';
+    ctx.fillRect(116, 162, 3, 9);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(115, 160, 5, 2);
+    ctx.fillStyle = '#15803D';
+    ctx.fillRect(116, 163, 3, 2);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(117, 163.5, 1.5, 1.5);
+  }
+
+  private drawYardLantern(ctx: CanvasRenderingContext2D, t: number): void {
+    const lx = 74;
+    const ly = 138;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
+    ctx.fillRect(lx - 4, ly + 2, 8, 3);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(lx - 2, ly - 1, 4, 4);
+    ctx.fillRect(lx - 1, ly - 22, 2, 22);
+    ctx.fillRect(lx - 3, ly - 24, 6, 3);
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(lx - 3.5, ly - 31, 7, 8);
+    const lGlow = Math.sin(t * 7) > -0.2 ? '#FEF08A' : '#FACC15';
+    ctx.fillStyle = lGlow;
+    ctx.fillRect(lx - 2, ly - 29.5, 4, 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(lx - 3.5, ly - 32.5, 7, 2);
+  }
+
+  private drawMailbox(ctx: CanvasRenderingContext2D): void {
+    // Positioned cleanly on the snow outside the porch apron & Y-sorted so it never clips under house floor
+    const mbx = 122;
+    const mby = 185;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.26)';
+    ctx.fillRect(mbx - 5, mby + 1, 10, 3);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(mbx - 4, mby, 8, 2);
+    // Wooden post
+    ctx.fillStyle = '#241006';
+    ctx.fillRect(mbx - 2, mby - 10, 4, 11);
+    ctx.fillStyle = '#8F5127';
+    ctx.fillRect(mbx - 1, mby - 10, 2, 10);
+    // Mailbox body
+    ctx.fillStyle = '#1E0F0A';
+    ctx.fillRect(mbx - 6, mby - 17, 12, 8);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(mbx - 5, mby - 16, 10, 6.5);
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(mbx - 4, mby - 15, 7, 2.5);
+    // Front door latch + little flag + snow cap
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(mbx - 5, mby - 15, 3, 5);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(mbx + 2, mby - 19, 1.5, 4);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(mbx + 3, mby - 19, 2, 1.5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(mbx - 5.5, mby - 17.5, 11, 2);
   }
 
   private ensureCabinShellCache(): void {
@@ -764,6 +949,28 @@ export class StardewCabinRenderer {
   ): void {
     this.ensureCabinShellCache();
     ctx.drawImage(this.cabinShellCache, 0, 0);
+
+    // Front Doorway & Festive Wreath Door (drawn after cabin shell so log wall never clips the frame)
+    ctx.fillStyle = '#2B160C';
+    ctx.fillRect(145, 124, 11, 46);
+    if (s.doorOpenTimer > 0) {
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(146, 126, 9, 42);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(147, 128, 6, 38);
+    } else {
+      ctx.fillStyle = '#7C4B30';
+      ctx.fillRect(146, 126, 9, 42);
+      ctx.fillStyle = '#9C5624';
+      ctx.fillRect(147, 127, 6, 40);
+      // Holiday door wreath & brass knob
+      ctx.fillStyle = '#15803D';
+      ctx.fillRect(148, 136, 5, 5);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(149, 140, 3, 2);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(152, 149, 1.5, 2.5);
+    }
 
     // 2 Windows overlooking the snowy forest (x=204 & x=440)
     this.drawWindow(ctx, 204, 34, 46, 42, t, s.snowflakes, s.windowsDecorated);
@@ -1220,12 +1427,19 @@ export class StardewCabinRenderer {
       ctx.fillStyle = '#14532D';
       ctx.fillRect(lx, ly, 8, 2);
 
-      // If brokenLight event is active, the right segment (lx > 410) is broken/dark!
+      // If brokenLight event is active, the right segment (lx > 406) snaps & sparks visibly!
       const isBrokenSegment = s.brokenLight && lx > 406;
       if (s.powerOut || isBrokenSegment) {
-        if (isBrokenSegment && lx === 414 && Math.sin(t * 14) > 0) {
-          ctx.fillStyle = '#FACC15';
-          ctx.fillRect(lx + 2, ly + 2, 2, 2);
+        if (isBrokenSegment) {
+          // Burnt dark bulb + dangling wire hint
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(lx + 2, ly + 2, 3, 3);
+          if ((lx === 414 || lx === 454 || lx === 494) && Math.sin(t * 16 + lx) > 0) {
+            ctx.fillStyle = '#FEF08A';
+            ctx.fillRect(lx + 1, ly + 3, 2, 2);
+            ctx.fillStyle = '#EF4444';
+            ctx.fillRect(lx + 3, ly + 5, 1.5, 1.5);
+          }
         }
         continue;
       }
@@ -2904,6 +3118,37 @@ export class StardewCabinRenderer {
       lctx.fill();
     }
 
+    // Broken Wall String Lights cut darkness on right back wall so player spots them right away!
+    if (s.brokenLight) {
+      const blCut = lctx.createRadialGradient(462, 42, 12, 462, 42, 74);
+      blCut.addColorStop(0, 'rgba(0,0,0,1)');
+      blCut.addColorStop(0.6, 'rgba(0,0,0,0.85)');
+      blCut.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = blCut;
+      lctx.beginPath();
+      lctx.arc(462, 42, 74, 0, Math.PI * 2);
+      lctx.fill();
+    }
+
+    // Subtle gentle peek through ambient darkness ONLY at end-game when all other chores are complete
+    if (s.urgentChoreMode) {
+      const choreSpots: Array<[number, number]> = [];
+      if (s.highlightFireplace || s.highlightStockings) choreSpots.push([335, 82]);
+      if (s.highlightWindows) {
+        choreSpots.push([227, 56], [463, 56]);
+      }
+      if (s.highlightWoodpile) choreSpots.push([WOODPILE_POS.x, WOODPILE_POS.y]);
+      for (const [cx, cy] of choreSpots) {
+        const cg = lctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
+        cg.addColorStop(0, 'rgba(0,0,0,0.48)');
+        cg.addColorStop(1, 'rgba(0,0,0,0)');
+        lctx.fillStyle = cg;
+        lctx.beginPath();
+        lctx.arc(cx, cy, 34, 0, Math.PI * 2);
+        lctx.fill();
+      }
+    }
+
     // Placed Lamps & Tree Lights cut darkness if Power is ON
     if (!s.powerOut) {
       for (const item of s.furniture) {
@@ -2941,6 +3186,20 @@ export class StardewCabinRenderer {
       ctx.fill();
     }
 
+    // Bright pulsing halo around Broken Wall String Lights on right back wall
+    if (s.brokenLight) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 11);
+      const rad = 48 + pulse * 18;
+      const blHalo = ctx.createRadialGradient(462, 36, 4, 462, 36, rad);
+      blHalo.addColorStop(0, `rgba(254, 240, 138, ${0.38 + pulse * 0.34})`);
+      blHalo.addColorStop(0.5, `rgba(239, 68, 68, ${0.18 + pulse * 0.2})`);
+      blHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = blHalo;
+      ctx.beginPath();
+      ctx.arc(462, 36, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Yard lantern warm golden pool
     const ylGlow = ctx.createRadialGradient(74, 111, 3, 74, 111, 28);
     ylGlow.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
@@ -2961,6 +3220,32 @@ export class StardewCabinRenderer {
       ctx.beginPath();
       ctx.arc(335, 112, rad, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Delicate breathing golden shimmer on remaining windows / fireplace / woodpile ONLY after all other tasks finish
+    if (s.urgentChoreMode) {
+      const breathe = 0.5 + 0.5 * Math.sin(t * 2.5);
+      const drawSubtleHalo = (hx: number, hy: number, baseR: number) => {
+        const r = baseR + breathe * 5;
+        const g = ctx.createRadialGradient(hx, hy, 2, hx, hy, r);
+        g.addColorStop(0, `rgba(254, 240, 138, ${0.09 + breathe * 0.11})`);
+        g.addColorStop(0.55, `rgba(251, 191, 36, ${0.04 + breathe * 0.06})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(hx, hy, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      if (s.highlightWindows) {
+        drawSubtleHalo(227, 55, 26);
+        drawSubtleHalo(463, 55, 26);
+      }
+      if (s.highlightFireplace || s.highlightStockings) {
+        drawSubtleHalo(335, 82, 28);
+      }
+      if (s.highlightWoodpile) {
+        drawSubtleHalo(WOODPILE_POS.x, WOODPILE_POS.y - 2, 20);
+      }
     }
 
     if (!s.powerOut) {
@@ -3203,12 +3488,12 @@ export class StardewCabinRenderer {
       ctx.fillRect(cx + 9, 53, 1.5, 1.5);
     }
 
-    // Floating bright "FIX POWER!" arrow pill above Fuse Box
+    // Floating bright "FIX FUSE!" arrow pill above Fuse Box
     const py = 30 + bob;
     ctx.fillStyle = '#140507';
-    ctx.fillRect(cx - 18, py - 1, 36, 12);
+    ctx.fillRect(cx - 21, py - 1, 42, 12);
     ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
-    ctx.fillRect(cx - 17, py, 34, 10);
+    ctx.fillRect(cx - 20, py, 40, 10);
     // Downward pointer triangle
     ctx.fillStyle = '#140507';
     ctx.fillRect(cx - 2.5, py + 11, 5, 2);
@@ -3218,8 +3503,92 @@ export class StardewCabinRenderer {
     ctx.font = 'bold 5.5px "Silkscreen", monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = flash ? '#450A0A' : '#FFFFFF';
-    ctx.fillText('FUSE!', cx, py + 7.5);
+    ctx.fillText('FIX FUSE!', cx, py + 7.5);
     ctx.textAlign = 'left';
+  }
+
+  private drawBrokenLightBeacon(ctx: CanvasRenderingContext2D, t: number): void {
+    const cx = 462;
+    const flash = Math.sin(t * 12) > 0;
+    const bob = Math.round(Math.sin(t * 7) * 2);
+
+    // Crisp flashing border around the snapped right-wall string light strand
+    ctx.strokeStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(404.5, 19.5, 118, 19);
+
+    // Crackling sparks around snapped bulb
+    if (Math.sin(t * 19) > -0.25) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(415, 24, 2, 2);
+      ctx.fillRect(462, 23, 2, 2);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(435, 31, 2, 2);
+      ctx.fillRect(492, 27, 2, 2);
+    }
+
+    // Floating bright "FIX LIGHT!" arrow pill pointing up at the right-wall lights
+    const py = 46 + bob;
+    ctx.fillStyle = '#140507';
+    ctx.fillRect(cx - 23, py - 1, 46, 12);
+    ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.fillRect(cx - 22, py, 44, 10);
+    // Upward pointer triangle
+    ctx.fillStyle = '#140507';
+    ctx.fillRect(cx - 2.5, py - 3, 5, 2);
+    ctx.fillStyle = flash ? '#FEF08A' : '#EF4444';
+    ctx.fillRect(cx - 1.5, py - 2, 3, 2);
+
+    ctx.font = 'bold 5.5px "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = flash ? '#450A0A' : '#FFFFFF';
+    ctx.fillText('FIX LIGHT!', cx, py + 7.5);
+    ctx.textAlign = 'left';
+  }
+
+  private drawChoreBeacons(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    s: StardewRenderState
+  ): void {
+    // Only show a gentle, subtle golden glimmer on unfinished windows/fireplace/woodpile at the very end
+    if (!s.urgentChoreMode) return;
+
+    const drawSubtleSparkles = (spots: Array<[number, number, number]>) => {
+      for (const [sx, sy, phase] of spots) {
+        const wave = 0.5 + 0.5 * Math.sin(t * 2.8 + phase);
+        if (wave < 0.25) continue;
+        ctx.save();
+        ctx.globalAlpha = (wave - 0.25) * 0.85;
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(Math.round(sx), Math.round(sy), 1.5, 1.5);
+        ctx.restore();
+      }
+    };
+
+    if (s.highlightWindows) {
+      drawSubtleSparkles([
+        [211, 40, 0.2],
+        [241, 66, 1.7],
+        [447, 40, 0.9],
+        [477, 66, 2.4],
+      ]);
+    }
+
+    if (s.highlightWoodpile) {
+      drawSubtleSparkles([
+        [WOODPILE_POS.x - 7, WOODPILE_POS.y - 6, 0.5],
+        [WOODPILE_POS.x + 6, WOODPILE_POS.y - 2, 2.1],
+      ]);
+    }
+
+    if (s.highlightFireplace || s.highlightStockings) {
+      drawSubtleSparkles([
+        [321, 68, 0.4],
+        [349, 68, 1.9],
+        [335, 86, 3.0],
+      ]);
+    }
   }
 
   private drawSnowmanProps(
@@ -3268,7 +3637,9 @@ export class StardewCabinRenderer {
   private drawCustomSnowman(
     ctx: CanvasRenderingContext2D,
     cm: CustomSnowmanState,
-    t: number
+    t: number,
+    showEHint = false,
+    isPlayerNear = false
   ): void {
     const sx = Math.round(cm.x);
     const sy = Math.round(cm.y);
@@ -3384,6 +3755,25 @@ export class StardewCabinRenderer {
       ctx.fillStyle = '#FFF8F6';
       ctx.fillRect(sx - 5, sy - 22, 9.5, 1.5);
       ctx.fillRect(sx - 2, sy - 26, 3, 2);
+    }
+
+    // Crisp floating [E] customization keycap badge above the snowman's head
+    if (showEHint) {
+      const bob = Math.round(Math.sin(t * 4.5) * 1);
+      const topY = (cm.hat !== 'none' ? sy - 39 : sy - 35) + bob;
+      ctx.fillStyle = '#140507';
+      ctx.fillRect(sx - 6, topY - 1, 12, 12);
+      ctx.fillStyle = isPlayerNear ? '#FEF08A' : '#FFF8F6';
+      ctx.fillRect(sx - 5, topY, 10, 10);
+      ctx.fillStyle = isPlayerNear ? '#F59E0B' : '#94A3B8';
+      ctx.fillRect(sx - 5, topY + 8, 10, 2);
+      ctx.fillStyle = '#140507';
+      ctx.fillRect(sx - 1.5, topY + 10, 3, 1.5);
+      ctx.font = 'bold 6px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isPlayerNear ? '#7C2D12' : '#1E293B';
+      ctx.fillText('E', sx + 0.5, topY + 7);
+      ctx.textAlign = 'left';
     }
   }
 
@@ -3706,13 +4096,19 @@ export class StardewCabinRenderer {
       scale: number;
       facing: -1 | 1;
     }> = [
-      { archetype: 'dad', px: 170, py: 266, scale: 2.5, facing: 1 },
-      { archetype: 'grandma', px: 210, py: 268, scale: 2.4, facing: 1 },
-      { archetype: 'player_host', px: 250, py: 270, scale: 2.55, facing: 1 },
-      { archetype: 'lily', px: 286, py: 274, scale: 2.35, facing: 1 },
-      { archetype: 'maya', px: 322, py: 272, scale: 2.45, facing: -1 },
-      { archetype: 'mom', px: 360, py: 268, scale: 2.45, facing: -1 },
-      { archetype: 'uncle', px: 398, py: 266, scale: 2.5, facing: -1 },
+      // Back row standing behind the tartan blanket (friends & family from neighborhood + cabin)
+      { archetype: 'neighbor_sam', px: 162, py: 246, scale: 2.1, facing: 1 },
+      { archetype: 'dad', px: 206, py: 244, scale: 2.15, facing: 1 },
+      { archetype: 'aunt_clara', px: 254, py: 246, scale: 2.15, facing: 1 },
+      { archetype: 'mom', px: 304, py: 246, scale: 2.15, facing: -1 },
+      { archetype: 'cousin_leo', px: 352, py: 244, scale: 2.15, facing: -1 },
+      { archetype: 'uncle', px: 398, py: 246, scale: 2.1, facing: -1 },
+      // Front row seated on the braided rug & tartan plaid blanket
+      { archetype: 'grandma', px: 184, py: 274, scale: 2.25, facing: 1 },
+      { archetype: 'lily', px: 230, py: 278, scale: 2.2, facing: 1 },
+      { archetype: 'player_host', px: 280, py: 274, scale: 2.35, facing: 1 },
+      { archetype: 'nora', px: 330, py: 278, scale: 2.2, facing: -1 },
+      { archetype: 'maya', px: 376, py: 274, scale: 2.25, facing: -1 },
     ];
 
     for (let i = 0; i < portraitLineup.length; i++) {
@@ -3720,14 +4116,14 @@ export class StardewCabinRenderer {
       ctx.save();
       ctx.translate(m.px, m.py);
       ctx.scale(m.scale, m.scale);
-      drawPixelCharacter(ctx, m.archetype, 0, 0, m.facing, poseFor(i), 0, t);
+      drawPixelCharacter(ctx, m.archetype, 0, 0, m.facing, i < 6 ? (flashCheer && i % 2 === 0 ? 'wave' : 'cheer') : poseFor(i), 0, t);
       ctx.restore();
     }
 
     // Mittens the Cabin Cat curled warmly in front on the tartan blanket!
     ctx.save();
-    ctx.translate(292, 286);
-    ctx.scale(2.1, 2.1);
+    ctx.translate(280, 290);
+    ctx.scale(2.05, 2.05);
     drawPixelCharacter(ctx, 'cat', 0, 0, 1, 'idle', 0, t, false);
     ctx.restore();
 

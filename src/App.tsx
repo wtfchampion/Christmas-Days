@@ -155,6 +155,7 @@ export default function App() {
   const [tasksOpen, setTasksOpen] = useState<boolean>(true);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [capturedPostcardUrl, setCapturedPostcardUrl] = useState<string | null>(null);
+  const [exitedScreen, setExitedScreen] = useState<boolean>(false);
 
   // Settings state (Borderless by default!)
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -251,6 +252,20 @@ export default function App() {
     setTrackMode(id);
     audioEngine.unlock();
     audioEngine.setTrackMode(id);
+  };
+
+  const handleExitGame = async () => {
+    setSettingsOpen(false);
+    if (window.desktopBridge?.quitApp) {
+      try {
+        await window.desktopBridge.quitApp();
+        return;
+      } catch {
+        // fallback to graceful exit screen
+      }
+    }
+    audioEngine.stopMusic();
+    setExitedScreen(true);
   };
 
   useEffect(() => {
@@ -387,35 +402,35 @@ export default function App() {
           <motion.div
             initial={{ scaleX: 0, opacity: 0 }}
             animate={{ scaleX: 1, opacity: 0.9 }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="absolute top-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
           />
           <motion.div
             initial={{ scaleX: 0, opacity: 0 }}
             animate={{ scaleX: 1, opacity: 0.9 }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="absolute bottom-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
           />
 
-          <div className="relative flex flex-col items-center text-center gap-6 max-w-md">
+          <div className="relative flex flex-col items-center text-center gap-5 max-w-md">
             {/* Soft Crimson Ambient Glow Pulse Behind Studio Logo */}
             <motion.div
               aria-hidden="true"
-              initial={{ opacity: 0, scale: 0.5 }}
-              animate={{ opacity: [0.25, 0.6, 0.35], scale: [0.85, 1.12, 0.95] }}
-              transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: [0.3, 0.6, 0.4], scale: [0.9, 1.08, 0.98] }}
+              transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
               className="absolute -top-6 w-56 h-56 rounded-full bg-[#DC2626]/30 blur-2xl pointer-events-none"
             />
 
             {/* Animated Studio Logo Box with Float + Shimmer Sweep */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.52, y: 28, rotate: -5 }}
-              animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
-              transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, scale: 0.76, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
             >
               <motion.div
-                animate={{ y: [0, -6, 0] }}
-                transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut', delay: 0.6 }}
+                animate={{ y: [0, -5, 0] }}
+                transition={{ duration: 2.0, repeat: Infinity, ease: 'easeInOut', delay: 0.25 }}
                 className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center p-4 pixel-panel bg-[#24090C] overflow-hidden"
               >
                 <motion.img
@@ -423,9 +438,9 @@ export default function App() {
                   onError={handleStudioLogoError}
                   alt="Champ Studio Logo"
                   referrerPolicy="no-referrer"
-                  initial={{ scale: 0.85, opacity: 0 }}
-                  animate={{ scale: [0.95, 1.03, 1], opacity: 1 }}
-                  transition={{ duration: 0.8, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                  initial={{ scale: 0.9, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.32, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
                   className="w-full h-full object-contain drop-shadow-[0_4px_0_rgba(127,29,29,0.9)]"
                 />
                 {/* Diagonal Light Gleam Sweep */}
@@ -433,25 +448,25 @@ export default function App() {
                   aria-hidden="true"
                   initial={{ x: '-140%', opacity: 0 }}
                   animate={{ x: '160%', opacity: [0, 0.45, 0] }}
-                  transition={{ duration: 1.1, delay: 0.55, ease: 'easeInOut' }}
+                  transition={{ duration: 0.7, delay: 0.22, ease: 'easeInOut' }}
                   className="absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-white/40 to-transparent -skew-x-12 pointer-events-none"
                 />
               </motion.div>
             </motion.div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <motion.h1
-                initial={{ opacity: 0, y: 14, letterSpacing: '0.3em' }}
-                animate={{ opacity: 1, y: 0, letterSpacing: '0.1em' }}
-                transition={{ duration: 0.55, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-                className="font-display-pixel text-xl sm:text-2xl text-[#FFF8F6]"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.32, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                className="font-display-pixel text-xl sm:text-2xl text-[#FFF8F6] tracking-wider"
               >
                 CHAMP STUDIO
               </motion.h1>
               <motion.p
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.3, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="font-ui-pixel text-sm text-[#FCA5A5] tracking-wide"
               >
                 A Christmas Game by wtfchampion
@@ -460,9 +475,9 @@ export default function App() {
 
             <motion.span
               initial={{ opacity: 0 }}
-              animate={{ opacity: [0.35, 0.85, 0.35] }}
-              transition={{ duration: 1.6, repeat: Infinity, delay: 0.9 }}
-              className="font-ui-pixel text-xs text-[#FFF8F6]/70 mt-4"
+              animate={{ opacity: [0.4, 0.9, 0.4] }}
+              transition={{ duration: 1.2, repeat: Infinity, delay: 0.3 }}
+              className="font-ui-pixel text-xs text-[#FFF8F6]/75 mt-2"
             >
               Click or press Space to continue
             </motion.span>
@@ -581,13 +596,21 @@ export default function App() {
                   <Sparkles className="w-4 h-4" />
                   <span>Chill Sandbox</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExitGame()}
+                  className="pixel-btn-white h-11 px-5 flex items-center gap-2 text-sm font-bold whitespace-nowrap cursor-pointer border-[#FCA5A5]"
+                >
+                  <LogOut className="w-4 h-4 text-[#991B1B]" />
+                  <span>Exit Game</span>
+                </button>
               </div>
             </div>
           </div>
 
           <div className="flex justify-center">
             <div className="pixel-panel px-4 py-2 text-xs text-[#FFF8F6] text-center">
-              WASD / Click Move · Space Interact · Drag Items to Decorate · R Rotate · Esc Pause
+              WASD / Click Move · Space Interact · Drag Items · Scroll / R Rotate · Esc Pause
             </div>
           </div>
         </div>
@@ -632,7 +655,7 @@ export default function App() {
                   )}
                   <span>
                     {hud.powerOut && 'Power Out! Fix the Fuse Box by the door!'}
-                    {hud.treeMessed && 'Sneaky Cat messed up the Tree! Click Tree to fix!'}
+                    {hud.treeMessed && 'Sneaky Cat messed up the Tree! Walk near Tree & press Space!'}
                     {hud.brokenLight && 'A string light broke! Fix the right wall strand!'}
                   </span>
                 </div>
@@ -661,17 +684,13 @@ export default function App() {
                 )}
             </div>
 
-            {/* Right: Invite Party CTA & Audio/Pause */}
+            {/* Right: Auto-Arrival Status & Audio/Pause */}
             <div className="flex items-center gap-2 pointer-events-auto shrink-0">
               {hud.readyForParty && (
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.triggerPartyFinale()}
-                  className="pixel-btn-red h-9 px-3.5 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer animate-bounce"
-                >
+                <div className="pixel-panel h-9 px-3 bg-[#7F1D1D] border-[#FEF08A] flex items-center gap-1.5 text-xs font-bold text-[#FEF08A] whitespace-nowrap">
                   <Sparkles className="w-4 h-4" />
-                  <span>Invite Guests!</span>
-                </button>
+                  <span>Family Arriving!</span>
+                </div>
               )}
 
               <button
@@ -891,7 +910,7 @@ export default function App() {
                       className="pixel-btn-white px-2 py-1 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <RotateCw className="w-3 h-3" />
-                      <span>Rotate (R)</span>
+                      <span>Rotate (Scroll/R)</span>
                     </button>
                     <button
                       type="button"
@@ -1011,7 +1030,7 @@ export default function App() {
             <div className="pixel-panel px-3.5 py-2 flex items-center gap-2.5 bg-[#1C0709]/92">
               <Camera className="w-4 h-4 text-[#FEF08A] shrink-0" />
               <span className="font-ui-pixel text-xs font-bold text-[#FFF8F6]">
-                CHRISTMAS POSTCARD CAMERA · WASD / Arrows to Frame Shot
+                CHRISTMAS FAMILY PORTRAIT · Pan &amp; Zoom to Frame Shot
               </span>
             </div>
 
@@ -1692,20 +1711,14 @@ export default function App() {
             </div>
 
             <div className="pt-2 flex items-center justify-between gap-3 border-t border-[#991B1B]">
-              {isDesktop ? (
-                <button
-                  type="button"
-                  onClick={() => void window.desktopBridge?.quitApp?.()}
-                  className="pixel-btn-white h-10 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Exit Game</span>
-                </button>
-              ) : (
-                <span className="text-[11px] text-[#FCA5A5]">
-                  Default: Borderless
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleExitGame()}
+                className="pixel-btn-white h-10 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{isDesktop ? 'Quit Desktop App' : 'Exit Game'}</span>
+              </button>
 
               <button
                 type="button"
@@ -1715,6 +1728,34 @@ export default function App() {
                 Save &amp; Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. GRACEFUL EXIT SCREEN (Web / Browser Preview Exit) */}
+      {exitedScreen && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#120507]/96 p-4">
+          <div className="pixel-panel p-6 max-w-sm w-full text-center space-y-4">
+            <div className="h-2 w-full candy-trim" />
+            <h2 className="font-display-pixel text-base text-[#FFF8F6]">
+              HAPPY HOLIDAYS!
+            </h2>
+            <p className="font-ui-pixel text-xs text-[#FEE2E2] leading-relaxed">
+              Thanks for playing Christmas Days by Champ Studio. Feel free to close this tab or jump back in anytime!
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setExitedScreen(false);
+                engineRef.current?.returnToTitle();
+                audioEngine.unlock();
+                audioEngine.startMusic(true);
+              }}
+              className="pixel-btn-red h-10 px-5 text-xs font-bold cursor-pointer mx-auto inline-flex items-center gap-2"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Return to Main Menu</span>
+            </button>
           </div>
         </div>
       )}

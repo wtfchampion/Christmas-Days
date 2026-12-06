@@ -177,7 +177,8 @@ export class ChristmasGameEngine {
 
   private state: GameState = 'SPLASH';
   private mode: GameMode = 'festive';
-  private splashTimer = 3.1;
+  private splashTimer = 1.45;
+  private autoPartyTimer = 0;
 
   // Smooth Camera (1.0 during gameplay for razor-sharp 2x pixels; zooms out in Finale!)
   private camX = WORLD_W / 2;
@@ -198,11 +199,12 @@ export class ChristmasGameEngine {
 
   // Random & Positive Opportunities
   private powerOut = false;
+  private powerOutTriggeredOnce = false;
   private fusePuzzleOpen = false;
   private treeMessed = false;
   private brokenLight = false;
   private secretCrateFound = false;
-  private nextEventTimer = 22;
+  private nextEventTimer = 16;
   private nextPositiveTimer = 11;
   private positiveOpportunity: PositiveOpportunityKind = 'none';
   private snowTracksActive = false;
@@ -455,7 +457,10 @@ export class ChristmasGameEngine {
       this.lastTime = now;
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
       this.update(dt);
-      this.draw();
+      // Skip heavy world rendering while Splash overlay covers screen or while Piano modal is active (zero lag!)
+      if (this.state !== 'SPLASH' && !this.pianoModalOpen) {
+        this.draw();
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
@@ -491,11 +496,12 @@ export class ChristmasGameEngine {
     this.lightsChosen = false;
 
     this.powerOut = false;
+    this.powerOutTriggeredOnce = false;
     this.fusePuzzleOpen = false;
     this.treeMessed = false;
     this.brokenLight = false;
     this.secretCrateFound = false;
-    this.nextEventTimer = mode === 'festive' ? 22 : 38;
+    this.nextEventTimer = mode === 'festive' ? 16 : 24;
     this.nextPositiveTimer = 9;
     this.positiveOpportunity = 'none';
     this.snowTracksActive = false;
@@ -515,6 +521,7 @@ export class ChristmasGameEngine {
 
     this.giftsOpened = false;
     this.finaleStageTimer = 0;
+    this.autoPartyTimer = 0;
     this.guestSpawnIndex = 0;
     this.guestSpawnTimer = 0;
     this.score = 0;
@@ -522,6 +529,7 @@ export class ChristmasGameEngine {
     this.pianoModalOpen = false;
     this.pianoCompleted = false;
     this.sittingOnPiano = false;
+    audioEngine.setMusicDucked(false);
     this.roadPassersby = [];
     this.nextPasserbyTimer = 8;
     this.postcardFilter = 'warm_memory';
@@ -600,16 +608,29 @@ export class ChristmasGameEngine {
     this.selectedUid = item.uid;
     this.dragWorldX = 335;
     this.dragWorldY = 186;
-    this.dragValid = this.isPlacementValid(item.type, this.dragWorldX, this.dragWorldY);
+    this.dragValid = this.isPlacementValid(
+      item.type,
+      this.dragWorldX,
+      this.dragWorldY,
+      item.rotation
+    );
     this.emitHud();
   }
 
-  public rotateSelected(): void {
+  public rotateSelected(dir: 1 | -1 = 1): void {
     const target =
       this.draggingItem ||
       this.furniture.find((f) => f.uid === this.selectedUid);
     if (!target) return;
-    target.rotation = target.rotation === 0 ? 1 : 0;
+    target.rotation = (((target.rotation + dir) % 4 + 4) % 4) as 0 | 1 | 2 | 3;
+    if (this.draggingItem && this.draggingItem.uid === target.uid) {
+      this.dragValid = this.isPlacementValid(
+        this.draggingItem.type,
+        this.dragWorldX,
+        this.dragWorldY,
+        this.draggingItem.rotation
+      );
+    }
     audioEngine.playPickup();
     this.emitHud();
   }
@@ -818,15 +839,15 @@ export class ChristmasGameEngine {
 
   public nudgePostcardCamera(dx: number, dy: number, dz: number): void {
     if (this.state !== 'POSTCARD') return;
-    this.targetCamX = Math.max(210, Math.min(350, this.targetCamX + dx));
-    this.targetCamY = Math.max(120, Math.min(195, this.targetCamY + dy));
-    this.targetCamZoom = Math.max(0.78, Math.min(1.06, this.targetCamZoom + dz));
+    this.targetCamX = Math.max(240, Math.min(320, this.targetCamX + dx));
+    this.targetCamY = Math.max(138, Math.min(178, this.targetCamY + dy));
+    this.targetCamZoom = Math.max(0.92, Math.min(1.24, this.targetCamZoom + dz));
   }
 
   public resetPostcardCamera(): void {
-    this.targetCamX = WORLD_W / 2 - 4;
+    this.targetCamX = WORLD_W / 2;
     this.targetCamY = WORLD_H / 2;
-    this.targetCamZoom = 0.86;
+    this.targetCamZoom = 1.0;
   }
 
   public snapPostcardPhoto(): string {
@@ -869,7 +890,9 @@ export class ChristmasGameEngine {
     this.player.facing = 1;
     this.heldKeys.clear();
     this.sittingOnPiano = true;
+    this.draw();
     this.pianoModalOpen = true;
+    audioEngine.setMusicDucked(true);
     audioEngine.playBell();
     this.emitHud();
   }
@@ -877,12 +900,15 @@ export class ChristmasGameEngine {
   public closePianoModal(): void {
     this.pianoModalOpen = false;
     this.sittingOnPiano = false;
+    audioEngine.setMusicDucked(false);
+    this.draw();
     this.emitHud();
   }
 
   public completePianoConcert(bonusScore: number, zeroMistakes: boolean): void {
     this.pianoModalOpen = false;
     this.sittingOnPiano = false;
+    audioEngine.setMusicDucked(false);
     if (!this.pianoCompleted) {
       this.pianoCompleted = true;
       this.score += bonusScore;
@@ -906,19 +932,24 @@ export class ChristmasGameEngine {
       zeroMistakes ? `Flawless Piano Carol! +${bonusScore}` : `Wonderful Carol! +${bonusScore}`,
       '#FEF08A'
     );
+    this.draw();
     this.emitHud();
   }
 
   public enterPostcardMode(): void {
     this.pianoModalOpen = false;
     this.sittingOnPiano = false;
+    audioEngine.setMusicDucked(false);
     this.heldKeys.clear();
     this.state = 'POSTCARD';
-    this.targetCamZoom = 0.86;
-    this.targetCamX = WORLD_W / 2 - 4;
+    this.targetCamZoom = 1.0;
+    this.targetCamX = WORLD_W / 2;
     this.targetCamY = WORLD_H / 2;
+    this.camZoom = 1.0;
+    this.camX = WORLD_W / 2;
+    this.camY = WORLD_H / 2;
     audioEngine.playBell();
-    this.addToast(WORLD_W / 2, 74, 'Frame & Snap Your Christmas Postcard!', '#FEF08A');
+    this.draw();
     this.emitHud();
   }
 
@@ -989,6 +1020,8 @@ export class ChristmasGameEngine {
     this.pianoModalOpen = false;
     this.sittingOnPiano = false;
     this.pendingVictoryAfterFlash = false;
+    this.autoPartyTimer = 0;
+    audioEngine.setMusicDucked(false);
     this.setupTitleScene();
     this.state = 'TITLE_MENU';
     this.emitHud();
@@ -1025,8 +1058,13 @@ export class ChristmasGameEngine {
     return { x: wx, y: wy };
   }
 
-  private isPlacementValid(type: PlaceableType, wx: number, wy: number): boolean {
-    const fp = getItemFootprint(type);
+  private isPlacementValid(
+    type: PlaceableType,
+    wx: number,
+    wy: number,
+    rotation: 0 | 1 | 2 | 3 = 0
+  ): boolean {
+    const fp = getItemFootprint(type, rotation);
     const halfW = fp.w / 2;
     if (
       wx - halfW < HOUSE_BOUNDS.minX - 4 ||
@@ -1181,7 +1219,7 @@ export class ChristmasGameEngine {
 
     // If user already picked an item from the Build Dock, clicking inside house places it!
     if (this.draggingItem) {
-      if (this.isPlacementValid(this.draggingItem.type, wx, wy)) {
+      if (this.isPlacementValid(this.draggingItem.type, wx, wy, this.draggingItem.rotation)) {
         this.commitFurnitureDrop(this.draggingItem, wx, wy);
       }
       return;
@@ -1318,7 +1356,8 @@ export class ChristmasGameEngine {
     this.dragValid = this.isPlacementValid(
       this.draggingItem.type,
       this.dragWorldX,
-      this.dragWorldY
+      this.dragWorldY,
+      this.draggingItem.rotation
     );
   };
 
@@ -1328,12 +1367,27 @@ export class ChristmasGameEngine {
     const snapX = Math.round(wx / 4) * 4;
     const snapY = Math.round(wy / 4) * 4;
 
-    if (this.isPlacementValid(this.draggingItem.type, snapX, snapY)) {
+    if (this.isPlacementValid(this.draggingItem.type, snapX, snapY, this.draggingItem.rotation)) {
       this.commitFurnitureDrop(this.draggingItem, snapX, snapY);
     } else if (this.draggingItem.placed) {
       // Snap back cleanly if dropped out-of-bounds
       this.draggingItem = null;
       this.emitHud();
+    }
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (
+      this.state !== 'PLAYING' ||
+      this.fusePuzzleOpen ||
+      this.snowmanModalOpen ||
+      this.albumModalOpen
+    ) {
+      return;
+    }
+    if (this.draggingItem || this.selectedUid) {
+      e.preventDefault();
+      this.rotateSelected(e.deltaY >= 0 ? 1 : -1);
     }
   };
 
@@ -1395,7 +1449,7 @@ export class ChristmasGameEngine {
       });
 
     for (const item of sorted) {
-      const fp = getItemFootprint(item.type);
+      const fp = getItemFootprint(item.type, item.rotation);
       const isRug = item.type === 'rug_red' || item.type === 'rug_green';
       const top = isRug ? item.y - fp.h / 2 : item.y - fp.h - 14;
       const bottom = isRug ? item.y + fp.h / 2 : item.y + 4;
@@ -1416,6 +1470,7 @@ export class ChristmasGameEngine {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
   }
@@ -1425,6 +1480,7 @@ export class ChristmasGameEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
   }
@@ -1569,6 +1625,30 @@ export class ChristmasGameEngine {
       this.warmth = Math.max(45, this.warmth - 0.45 * dt);
     }
 
+    // Automatically welcome remaining guests & celebrate as soon as prep tasks are finished!
+    // Also guarantee power outage happens at least once before party starts if player finished super quickly.
+    if (
+      !this.fusePuzzleOpen &&
+      !this.snowmanModalOpen &&
+      !this.albumModalOpen &&
+      !this.pianoModalOpen &&
+      this.isReadyForParty()
+    ) {
+      if (!this.powerOutTriggeredOnce) {
+        this.triggerPowerOutage();
+        this.autoPartyTimer = 0;
+        return;
+      }
+      this.autoPartyTimer += dt;
+      if (this.autoPartyTimer >= 1.0) {
+        this.autoPartyTimer = 0;
+        this.triggerPartyFinale();
+        return;
+      }
+    } else {
+      this.autoPartyTimer = 0;
+    }
+
     this.hudSyncTimer += dt;
     if (this.hudSyncTimer >= 0.12) {
       this.hudSyncTimer = 0;
@@ -1711,6 +1791,16 @@ export class ChristmasGameEngine {
     }
   }
 
+  private triggerPowerOutage(): void {
+    if (this.powerOut) return;
+    this.powerOut = true;
+    this.powerOutTriggeredOnce = true;
+    this.nextEventTimer = this.mode === 'festive' ? 28 : 42;
+    audioEngine.playGameOver();
+    this.addToast(FUSEBOX_POS.x + 28, 74, 'Power Out! Check Fuse Box!', '#EF4444');
+    this.emitHud();
+  }
+
   private updateRandomEvents(dt: number): void {
     // Only trigger fun random events while playing and no event currently active
     if (this.powerOut || this.treeMessed || this.brokenLight) return;
@@ -1724,12 +1814,14 @@ export class ChristmasGameEngine {
     const pool: RandomEventKind[] = ['power_out', 'broken_light'];
     if (hasTree) pool.push('cat_tree_mess');
 
-    const pick = pool[Math.floor(Math.random() * pool.length)];
+    // Guarantee Power Outage triggers at least once every playthrough!
+    const pick: RandomEventKind = !this.powerOutTriggeredOnce
+      ? 'power_out'
+      : pool[Math.floor(Math.random() * pool.length)];
 
     if (pick === 'power_out') {
-      this.powerOut = true;
-      audioEngine.playGameOver();
-      this.addToast(FUSEBOX_POS.x + 28, 74, 'Power Out! Check Fuse Box!', '#EF4444');
+      this.triggerPowerOutage();
+      return;
     } else if (pick === 'broken_light') {
       this.brokenLight = true;
       audioEngine.playPickup();
@@ -2022,12 +2114,53 @@ export class ChristmasGameEngine {
     g.stateTimer = 3.2;
   }
 
+  private isSeatOccupied(uid: string, byGuestId: string): boolean {
+    return this.guests.some(
+      (other) =>
+        other.arrived &&
+        other.id !== byGuestId &&
+        other.targetUid === uid &&
+        (other.activity === 'sit_furniture' || other.activity === 'waiting')
+    );
+  }
+
   private pickNextGuestGoal(g: GuestNPC, tx: number, ty: number): void {
     const placed = this.furniture.filter((f) => f.placed);
     const treatItems = placed.filter((f) => this.isTreatTable(f.type));
     const toyItems = placed.filter((f) => this.isToyItem(f.type));
+    const showcaseItems = placed.filter(
+      (f) =>
+        f.type === 'bookshelf_xmas' ||
+        f.type === 'clock' ||
+        f.type === 'wreath_stand' ||
+        f.type === 'poinsettia'
+    );
 
-    // In PLAYING mode, Lily & Maya play outside in the snow until chores are ready (unless invited to a toy!)
+    // Priority 1: React dynamically to active cabin emergencies!
+    if (this.state === 'PLAYING' && this.treeMessed) {
+      const tree = placed.find((f) => f.type === 'tree');
+      if (tree && g.id !== 'lily' && g.id !== 'maya') {
+        g.activity = 'tree_chat';
+        g.targetUid = undefined;
+        g.targetX = Math.max(HOUSE_BOUNDS.minX + 10, Math.min(HOUSE_BOUNDS.maxX - 10, tree.x + (g.id === 'grandma' ? -22 : 22)));
+        g.targetY = Math.min(HOUSE_BOUNDS.maxY - 6, tree.y + 12);
+        g.bubble = 'alert';
+        g.stateTimer = 2.4;
+        return;
+      }
+    }
+
+    if (this.state === 'PLAYING' && this.powerOut && g.x > DOOR_X) {
+      g.activity = 'warm_fire';
+      g.targetUid = undefined;
+      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 38;
+      g.targetY = 120 + Math.random() * 14;
+      g.bubble = 'alert';
+      g.stateTimer = 2.6;
+      return;
+    }
+
+    // In PLAYING mode, Lily & Maya enjoy the snowy yard (playing snowballs, admiring custom snowman & sleigh!)
     const isSnowPlayer =
       this.state === 'PLAYING' &&
       (g.id === 'lily' || g.id === 'maya') &&
@@ -2038,16 +2171,24 @@ export class ChristmasGameEngine {
       const mate = this.guests.find(
         (other) => other.id !== g.id && other.arrived && other.x < DOOR_X
       );
-      if (Math.random() < 0.55) {
-        if (Math.random() < 0.28) {
-          g.targetX = Math.min(104, this.customSnowman.x + 14);
+      if (this.sleighDiscovered && Math.random() < 0.25) {
+        g.targetX = SLEIGH_POS.x + 18;
+        g.targetY = SLEIGH_POS.y - 4;
+        g.bubble = 'heart';
+        g.stateTimer = 2.4;
+        return;
+      }
+      if (Math.random() < 0.56) {
+        if (this.customSnowman.built || Math.random() < 0.34) {
+          g.targetX = Math.min(104, this.customSnowman.x + (g.id === 'lily' ? -14 : 14));
           g.targetY = Math.min(268, this.customSnowman.y + 6);
+          g.bubble = this.customSnowman.built ? 'heart' : 'snow';
         } else {
           g.targetX = 24 + Math.random() * 76;
           g.targetY = 188 + Math.random() * 78;
+          g.bubble = 'snow';
         }
-        g.bubble = 'snow';
-        g.stateTimer = 1.6 + Math.random() * 1.4;
+        g.stateTimer = 1.8 + Math.random() * 1.4;
       } else {
         const aimX = mate ? mate.x : this.customSnowman.x;
         const aimY = mate ? mate.y : this.customSnowman.y;
@@ -2055,54 +2196,61 @@ export class ChristmasGameEngine {
         g.pose = 'snowball';
         g.bubble = 'snow';
         this.throwSnowball(g, aimX, aimY);
-        g.stateTimer = 2.0 + Math.random() * 1.4;
+        g.stateTimer = 2.2 + Math.random() * 1.4;
       }
       return;
     }
 
-    // Indoor / Finale interactions with placed dining tables, toys, seats, piano, fireplace & tree
+    // Smart context-aware indoor activities: dining, toys, reading/decor, free seats, music, hearth fire
     const roll = Math.random();
-    if (treatItems.length > 0 && roll < 0.42) {
+    if (treatItems.length > 0 && roll < 0.36) {
       const table = treatItems[Math.floor(Math.random() * treatItems.length)];
       this.assignGuestToItem(g, table);
       return;
     }
 
-    if (toyItems.length > 0 && roll < 0.58) {
+    if (toyItems.length > 0 && roll < 0.52) {
       const toy = toyItems[Math.floor(Math.random() * toyItems.length)];
       this.assignGuestToItem(g, toy);
       return;
     }
 
-    const seats = placed.filter(
+    if (showcaseItems.length > 0 && roll < 0.64) {
+      const dec = showcaseItems[Math.floor(Math.random() * showcaseItems.length)];
+      this.assignGuestToItem(g, dec);
+      return;
+    }
+
+    const freeSeats = placed.filter(
       (f) =>
-        f.type === 'sofa' ||
-        f.type === 'armchair' ||
-        f.type === 'chair' ||
-        f.type === 'hearth_bench'
+        (f.type === 'sofa' ||
+          f.type === 'armchair' ||
+          f.type === 'chair' ||
+          f.type === 'hearth_bench') &&
+        !this.isSeatOccupied(f.uid, g.id)
     );
-    if (seats.length > 0 && roll < 0.76) {
-      const seat = seats[Math.floor(Math.random() * seats.length)];
+    if (freeSeats.length > 0 && roll < 0.80) {
+      const seat = freeSeats[Math.floor(Math.random() * freeSeats.length)];
       this.assignGuestToItem(g, seat);
       return;
     }
 
-    const piano = placed.find((f) => f.type === 'piano' || f.type === 'record_player');
-    if (piano && roll < 0.87) {
-      this.assignGuestToItem(g, piano);
+    const musicItem = placed.find((f) => f.type === 'piano' || f.type === 'record_player');
+    if (musicItem && roll < 0.90) {
+      this.assignGuestToItem(g, musicItem);
       return;
     }
 
-    if (this.fireplaceLit && roll < 0.94) {
+    if (this.fireplaceLit && roll < 0.96) {
       g.activity = 'warm_fire';
       g.targetUid = undefined;
-      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 32;
+      g.targetX = FIREPLACE_POS.x + (Math.random() - 0.5) * 34;
       g.targetY = 122 + Math.random() * 12;
       g.stateTimer = 3.0 + Math.random() * 1.8;
       return;
     }
 
-    // Default: gather around Christmas tree if placed, or cabin center
+    // Default: socialize around Christmas tree or cabin rug center
     g.activity = 'tree_chat';
     g.targetUid = undefined;
     g.targetX = Math.max(200, Math.min(510, tx + Math.cos(g.orbitAngle) * 40));
@@ -2117,6 +2265,18 @@ export class ChristmasGameEngine {
 
     for (const g of this.guests) {
       if (!g.arrived || g.id === 'trouble_cat') continue;
+
+      // Soft separation between guests so characters never stack on top of each other
+      for (const other of this.guests) {
+        if (!other.arrived || other.id === g.id || other.id === 'trouble_cat') continue;
+        const ox = g.x - other.x;
+        const oy = g.y - other.y;
+        const od = Math.hypot(ox, oy);
+        if (od > 0.1 && od < 12) {
+          g.x += (ox / od) * 14 * dt;
+          g.y += (oy / od) * 14 * dt;
+        }
+      }
 
       // Route safely through doorway if crossing between outside yard and cabin interior
       let moveX = g.targetX;
@@ -2138,8 +2298,8 @@ export class ChristmasGameEngine {
       const dist = Math.hypot(dx, dy);
 
       if (dist > 3) {
-        g.x += (dx / dist) * 54 * dt;
-        g.y += (dy / dist) * 54 * dt;
+        g.x += (dx / dist) * 56 * dt;
+        g.y += (dy / dist) * 56 * dt;
         g.walkPhase += dt * 5;
         g.facing = dx >= 0 ? 1 : -1;
         g.pose = 'walk';
@@ -2154,7 +2314,8 @@ export class ChristmasGameEngine {
             if (
               (item.type === 'cookie_table' ||
                 item.type === 'table' ||
-                item.type === 'punch_table') &&
+                item.type === 'punch_table' ||
+                item.type === 'dinner_roast') &&
               (item.cookiesLeft ?? item.maxCookies ?? 6) > 0
             ) {
               const cur = item.cookiesLeft ?? item.maxCookies ?? 6;
@@ -2162,7 +2323,7 @@ export class ChristmasGameEngine {
               if (this.state === 'PLAYING' || this.state === 'FINALE') {
                 this.score += 15;
                 this.spawnConfetti(item.x, item.y - 8, 4);
-                this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} ate a cookie!`, '#FDE68A');
+                this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} enjoyed ${item.label}!`, '#FDE68A');
               }
             }
           }
@@ -2176,7 +2337,8 @@ export class ChristmasGameEngine {
             if (
               (item.type === 'cookie_table' ||
                 item.type === 'table' ||
-                item.type === 'punch_table') &&
+                item.type === 'punch_table' ||
+                item.type === 'dinner_roast') &&
               item.maxCookies !== undefined &&
               (item.cookiesLeft ?? 0) < item.maxCookies
             ) {
@@ -2193,7 +2355,7 @@ export class ChristmasGameEngine {
           if (item) {
             g.facing = item.x >= g.x ? 1 : -1;
             g.pose = 'play_toy';
-            g.bubble = 'toy';
+            g.bubble = item.type === 'snowglobe_stand' ? 'snow' : 'toy';
             if (this.state === 'PLAYING') {
               this.score += 10;
               this.addToast(item.x, item.y - 20, `${g.name.split(' ')[0]} played with ${item.label}!`, '#BAE6FD');
@@ -2212,7 +2374,7 @@ export class ChristmasGameEngine {
         } else if (g.activity === 'warm_fire') {
           g.facing = FIREPLACE_POS.x >= g.x ? 1 : -1;
           g.pose = 'cocoa';
-          g.bubble = 'heart';
+          g.bubble = this.powerOut ? 'alert' : 'heart';
           g.activity = 'waiting';
         } else if (g.activity === 'snow_play') {
           g.facing = g.x < 60 ? 1 : -1;
@@ -2226,7 +2388,9 @@ export class ChristmasGameEngine {
             const poses: GuestNPC['pose'][] = ['cheer', 'cocoa', 'wave'];
             g.pose = poses[Math.floor(Math.random() * poses.length)];
             g.bubble =
-              g.id === 'grandma' && this.albumChallenge && !this.albumCompleted
+              this.treeMessed
+                ? 'alert'
+                : g.id === 'grandma' && this.albumChallenge && !this.albumCompleted
                 ? 'album'
                 : this.giftsOpened
                 ? 'gift'
@@ -2325,29 +2489,30 @@ export class ChristmasGameEngine {
       return;
     }
 
-    // 1. Open Fuse Box Wire Repair Mini-Game if near Fuse Box
+    // 1. Fix Messed Up Tree cleanly with Space if near tree (highest priority when next to sparks!)
+    const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
+    if (this.treeMessed && tree && Math.hypot(this.player.x - tree.x, this.player.y - tree.y) < 56) {
+      this.treeMessed = false;
+      this.score += 80;
+      audioEngine.playGiftPlace();
+      this.spawnConfetti(tree.x, tree.y - 24, 18);
+      this.addToast(tree.x, tree.y - 34, 'Tree Fixed!', '#FEF08A');
+      this.emitHud();
+      return;
+    }
+
+    // 2. Open Fuse Box Wire Repair Mini-Game if near Fuse Box
     if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 42) {
       this.openFusePuzzle();
       return;
     }
 
-    // 2. Fix Broken String Light if near right back wall
+    // 3. Fix Broken String Light if near right back wall
     if (this.brokenLight && this.player.x > 380 && this.player.y < 126) {
       this.brokenLight = false;
       this.score += 80;
       audioEngine.playServeJoy();
       this.addToast(430, 60, 'Lights Fixed!', '#FEF08A');
-      this.emitHud();
-      return;
-    }
-
-    // 3. Fix Messed Up Tree if near tree
-    const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
-    if (this.treeMessed && tree && Math.hypot(this.player.x - tree.x, this.player.y - tree.y) < 38) {
-      this.treeMessed = false;
-      this.score += 80;
-      audioEngine.playGiftPlace();
-      this.addToast(tree.x, tree.y - 34, 'Tree Fixed!', '#FEF08A');
       this.emitHud();
       return;
     }
@@ -2580,17 +2745,17 @@ export class ChristmasGameEngine {
       return null;
     }
     if (this.draggingItem) {
-      return 'Click Inside Cabin to Place · R to Rotate · Esc Cancel';
+      return 'Click Inside Cabin to Place · Scroll / R Rotate · Esc Cancel';
+    }
+    const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
+    if (this.treeMessed && tree && Math.hypot(this.player.x - tree.x, this.player.y - tree.y) < 56) {
+      return 'Press SPACE · Fix Sparking Tree!';
     }
     if (this.powerOut && Math.hypot(this.player.x - FUSEBOX_POS.x, this.player.y - FUSEBOX_POS.y) < 34) {
       return 'Space / Click · Fix Fuse Box!';
     }
     if (this.brokenLight && this.player.x > 380 && this.player.y < 126) {
       return 'Space / Click · Replace Broken Bulb!';
-    }
-    const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
-    if (this.treeMessed && tree && Math.hypot(this.player.x - tree.x, this.player.y - tree.y) < 38) {
-      return 'Space / Click · Fix Messed Tree Ornaments!';
     }
 
     if (this.player.carrying.kind === 'crate') {
@@ -2734,9 +2899,11 @@ export class ChristmasGameEngine {
       snowTracksActive: this.snowTracksActive,
       sleighDiscovered: this.sleighDiscovered,
       postcardFilter:
-        this.state === 'POSTCARD' || (this.state === 'VICTORY' && this.cameraFlash > 0)
+        this.state === 'POSTCARD' || (this.state === 'VICTORY' && (this.cameraFlash > 0 || this.pendingVictoryAfterFlash))
           ? this.postcardFilter
           : null,
+      postcardPortraitMode:
+        this.state === 'POSTCARD' || (this.state === 'VICTORY' && (this.cameraFlash > 0 || this.pendingVictoryAfterFlash)),
       cameraFlash: this.cameraFlash,
       snowflakes: this.snowflakes,
       snowballs: this.snowballs,

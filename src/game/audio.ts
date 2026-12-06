@@ -182,6 +182,7 @@ class ChristmasAudioEngine {
 
   private muted = false;
   private musicEnabled = true;
+  private musicDucked = false;
   private musicVolume = 0.7;
   private sfxVolume = 0.8;
   private trackMode: MusicTrackId = 'auto';
@@ -232,10 +233,18 @@ class ChristmasAudioEngine {
   private syncGainNodes(): void {
     if (!this.ctx || !this.musicMasterGain || !this.sfxMasterGain) return;
     const now = this.ctx.currentTime;
-    const targetMusic = this.muted || !this.musicEnabled ? 0.0001 : Math.max(0.0001, this.musicVolume);
+    const targetMusic =
+      this.muted || !this.musicEnabled || this.musicDucked
+        ? 0.0001
+        : Math.max(0.0001, this.musicVolume);
     const targetSfx = this.muted ? 0.0001 : Math.max(0.0001, this.sfxVolume);
     this.musicMasterGain.gain.setTargetAtTime(targetMusic, now, 0.03);
     this.sfxMasterGain.gain.setTargetAtTime(targetSfx, now, 0.02);
+  }
+
+  public setMusicDucked(ducked: boolean): void {
+    this.musicDucked = ducked;
+    this.syncGainNodes();
   }
 
   public unlock(): void {
@@ -468,13 +477,17 @@ class ChristmasAudioEngine {
     this.playTone(311.13, 0.45, 'triangle', 0.06, 0.36);
   }
 
-  public playPianoNote(freq: number, perfect = true): void {
+  public playPianoNote(freq: number, perfect = true, bassFreq = 0): void {
     if (this.muted || freq <= 0) return;
     // Rich upright acoustic piano voice (fundamental + warm octave + soft hammer overtone)
-    this.playTone(freq, 0.42, 'triangle', perfect ? 0.11 : 0.08, 0, undefined, 'sfx');
-    this.playTone(freq * 2, 0.22, 'sine', perfect ? 0.04 : 0.025, 0, undefined, 'sfx');
+    this.playTone(freq, 0.48, 'triangle', perfect ? 0.115 : 0.085, 0, undefined, 'sfx');
+    this.playTone(freq * 2, 0.24, 'sine', perfect ? 0.04 : 0.025, 0, undefined, 'sfx');
     if (perfect) {
-      this.playTone(freq * 1.5, 0.3, 'sine', 0.032, 0.015, undefined, 'sfx');
+      this.playTone(freq * 1.5, 0.32, 'sine', 0.03, 0.012, undefined, 'sfx');
+    }
+    if (bassFreq > 0) {
+      this.playTone(bassFreq, 0.55, 'triangle', 0.052, 0, undefined, 'sfx');
+      this.playTone(bassFreq * 1.5, 0.45, 'sine', 0.026, 0.02, undefined, 'sfx');
     }
   }
 

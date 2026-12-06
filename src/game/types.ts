@@ -88,7 +88,7 @@ export interface PlacedFurniture {
   label: string;
   x: number;
   y: number;
-  rotation: 0 | 1; // 0 = front/normal, 1 = flipped/side
+  rotation: 0 | 1 | 2 | 3; // 0 = front/down, 1 = right, 2 = back/up, 3 = left
   placed: boolean; // false = in unpacked dock waiting to be dragged into room!
   openedGift?: boolean;
   cookiesLeft?: number;

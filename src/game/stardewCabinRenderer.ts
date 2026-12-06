@@ -67,6 +67,7 @@ export interface StardewRenderState {
   snowTracksActive: boolean;
   sleighDiscovered: boolean;
   postcardFilter: PostcardFilter | null;
+  postcardPortraitMode?: boolean;
   cameraFlash: number;
   snowflakes: Snowflake[];
   snowballs: SnowballParticle[];
@@ -92,67 +93,96 @@ export function getLightPalette(_theme?: LightColorTheme): string[] {
   return CHRISTMAS_CYCLE_PALETTE;
 }
 
-export function getItemFootprint(type: PlaceableType): { w: number; h: number } {
-  switch (type) {
-    case 'tree':
-      return { w: 34, h: 24 };
-    case 'sofa':
-      return { w: 44, h: 20 };
-    case 'armchair':
-      return { w: 22, h: 20 };
-    case 'table':
-      return { w: 36, h: 24 };
-    case 'chair':
-      return { w: 16, h: 16 };
-    case 'rug_red':
-    case 'rug_green':
-      return { w: 60, h: 36 };
-    case 'lamp':
-      return { w: 14, h: 14 };
-    case 'snowman':
-      return { w: 18, h: 16 };
-    case 'candy_cane':
-      return { w: 14, h: 14 };
-    case 'gift_pile':
-      return { w: 28, h: 18 };
-    case 'piano':
-      return { w: 38, h: 22 };
-    case 'clock':
-      return { w: 16, h: 22 };
-    case 'poinsettia':
-      return { w: 16, h: 16 };
-    case 'cocoa_cart':
-      return { w: 28, h: 18 };
-    case 'nutcracker':
-      return { w: 14, h: 16 };
-    case 'gingerbread':
-      return { w: 24, h: 18 };
-    case 'cookie_table':
-      return { w: 34, h: 20 };
-    case 'punch_table':
-      return { w: 30, h: 18 };
-    case 'bookshelf_xmas':
-      return { w: 32, h: 20 };
-    case 'hearth_bench':
-      return { w: 36, h: 18 };
-    case 'dinner_roast':
-      return { w: 40, h: 22 };
-    case 'record_player':
-      return { w: 22, h: 18 };
-    case 'train_set':
-      return { w: 34, h: 22 };
-    case 'cat_bed':
-      return { w: 20, h: 14 };
-    case 'snowglobe_stand':
-      return { w: 16, h: 18 };
-    case 'wreath_stand':
-      return { w: 26, h: 16 };
+export function getItemFootprint(
+  type: PlaceableType,
+  rotation: 0 | 1 | 2 | 3 = 0
+): { w: number; h: number } {
+  const base = (() => {
+    switch (type) {
+      case 'tree':
+        return { w: 34, h: 24 };
+      case 'sofa':
+        return { w: 44, h: 20 };
+      case 'armchair':
+        return { w: 22, h: 20 };
+      case 'table':
+        return { w: 36, h: 24 };
+      case 'chair':
+        return { w: 16, h: 16 };
+      case 'rug_red':
+      case 'rug_green':
+        return { w: 60, h: 36 };
+      case 'lamp':
+        return { w: 14, h: 14 };
+      case 'snowman':
+        return { w: 18, h: 16 };
+      case 'candy_cane':
+        return { w: 14, h: 14 };
+      case 'gift_pile':
+        return { w: 28, h: 18 };
+      case 'piano':
+        return { w: 38, h: 22 };
+      case 'clock':
+        return { w: 16, h: 22 };
+      case 'poinsettia':
+        return { w: 16, h: 16 };
+      case 'cocoa_cart':
+        return { w: 28, h: 18 };
+      case 'nutcracker':
+        return { w: 14, h: 16 };
+      case 'gingerbread':
+        return { w: 24, h: 18 };
+      case 'cookie_table':
+        return { w: 34, h: 20 };
+      case 'punch_table':
+        return { w: 30, h: 18 };
+      case 'bookshelf_xmas':
+        return { w: 32, h: 20 };
+      case 'hearth_bench':
+        return { w: 36, h: 18 };
+      case 'dinner_roast':
+        return { w: 40, h: 22 };
+      case 'record_player':
+        return { w: 22, h: 18 };
+      case 'train_set':
+        return { w: 34, h: 22 };
+      case 'cat_bed':
+        return { w: 20, h: 14 };
+      case 'snowglobe_stand':
+        return { w: 16, h: 18 };
+      case 'wreath_stand':
+        return { w: 26, h: 16 };
+    }
+  })();
+
+  if (rotation === 1 || rotation === 3) {
+    if (
+      type === 'sofa' ||
+      type === 'table' ||
+      type === 'rug_red' ||
+      type === 'rug_green' ||
+      type === 'piano' ||
+      type === 'cocoa_cart' ||
+      type === 'cookie_table' ||
+      type === 'punch_table' ||
+      type === 'bookshelf_xmas' ||
+      type === 'hearth_bench' ||
+      type === 'dinner_roast' ||
+      type === 'train_set' ||
+      type === 'wreath_stand'
+    ) {
+      return { w: base.h, h: base.w };
+    }
   }
+  return base;
 }
 
 export class StardewCabinRenderer {
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
+  private cabinShellCache: HTMLCanvasElement;
+  private cabinShellCtx: CanvasRenderingContext2D;
+  private cabinShellReady = false;
 
   constructor() {
     this.lightCanvas = document.createElement('canvas');
@@ -162,6 +192,14 @@ export class StardewCabinRenderer {
     if (!ctx) throw new Error('Could not create lightmap context');
     this.lightCtx = ctx;
     this.lightCtx.imageSmoothingEnabled = false;
+
+    this.cabinShellCache = document.createElement('canvas');
+    this.cabinShellCache.width = WORLD_W;
+    this.cabinShellCache.height = WORLD_H;
+    const sctx = this.cabinShellCache.getContext('2d');
+    if (!sctx) throw new Error('Could not create shell cache context');
+    this.cabinShellCtx = sctx;
+    this.cabinShellCtx.imageSmoothingEnabled = false;
   }
 
   public render(ctx: CanvasRenderingContext2D, s: StardewRenderState): void {
@@ -177,6 +215,21 @@ export class StardewCabinRenderer {
     ctx.translate(-s.camX, -s.camY);
 
     const t = s.time;
+
+    if (s.postcardPortraitMode) {
+      this.drawPostcardPortraitScene(ctx, t, s);
+      ctx.restore();
+      if (s.postcardFilter) {
+        this.applyPostcardFilter(ctx, s.postcardFilter);
+      }
+      if (s.cameraFlash > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 252, 245, ${Math.min(1, s.cameraFlash)})`;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.restore();
+      }
+      return;
+    }
 
     // 1. Outdoor Snowy Front Yard & Porch (Left side x: 0..150)
     this.drawSnowyYard(ctx, t, s);
@@ -624,15 +677,16 @@ export class StardewCabinRenderer {
     }
   }
 
-  private drawStardewCabinShell(
-    ctx: CanvasRenderingContext2D,
-    t: number,
-    s: StardewRenderState
-  ): void {
+  private ensureCabinShellCache(): void {
+    if (this.cabinShellReady) return;
+    this.cabinShellReady = true;
+    const ctx = this.cabinShellCtx;
     const x0 = 150;
     const y0 = 12;
     const w = 398;
     const h = 288;
+
+    ctx.clearRect(0, 0, WORLD_W, WORLD_H);
 
     // Outer Stardew Beveled Log Wall Frame
     ctx.fillStyle = '#4A220B';
@@ -642,26 +696,24 @@ export class StardewCabinRenderer {
     ctx.fillStyle = '#B86E34';
     ctx.fillRect(x0 + 4, y0 + 4, w - 8, 3);
 
-    // Inner Room Bounds
     const rx = x0 + 8;
     const ry = y0 + 10;
     const rw = w - 16;
 
-    // Upper Back Wall: Grooved Honey-Walnut Panelling (y: 22..96)
+    // Upper Back Wall: Grooved Honey-Walnut Panelling
     ctx.fillStyle = '#7D4520';
     ctx.fillRect(rx, ry, rw, 74);
     for (let px = rx; px < rx + rw; px += 6) {
       ctx.fillStyle = px % 12 === 0 ? '#693716' : '#8D5129';
       ctx.fillRect(px, ry, 2, 74);
     }
-    // Top & bottom wall molding
     ctx.fillStyle = '#4A220B';
     ctx.fillRect(rx, ry, rw, 4);
     ctx.fillRect(rx, ry + 70, rw, 5);
     ctx.fillStyle = '#A86231';
     ctx.fillRect(rx, ry + 4, rw, 2);
 
-    // 4 Carved Wooden Pillars (Stardew signature!)
+    // 4 Carved Wooden Pillars
     for (const px of [186, 294, 376, 504]) {
       ctx.fillStyle = '#4A220B';
       ctx.fillRect(px, ry, 12, 76);
@@ -671,7 +723,7 @@ export class StardewCabinRenderer {
       ctx.fillRect(px + 3, ry + 2, 3, 72);
     }
 
-    // Warm Stardew Honey-Oak Vertical Floorboards (y: 96..292)
+    // Warm Stardew Honey-Oak Vertical Floorboards
     const floorCols = ['#D4944A', '#C8873E', '#DF9F54', '#BF7D36'];
     const fy = ry + 74;
     const fh = 196;
@@ -682,14 +734,13 @@ export class StardewCabinRenderer {
       ctx.fillStyle = '#9C5C23';
       ctx.fillRect(fx + 7, fy, 1, fh);
 
-      // Staggered horizontal plank breaks
       const brk = fy + 24 + ((col * 37) % 120);
       ctx.fillStyle = '#8F501C';
       ctx.fillRect(fx, brk, 7, 1);
       ctx.fillRect(fx, brk + 72 < fy + fh ? brk + 72 : brk - 40, 7, 1);
     }
 
-    // Doormat inside Front Door (x=158, y=138..164)
+    // Doormat inside Front Door
     ctx.fillStyle = '#991B1B';
     ctx.fillRect(156, 138, 16, 28);
     ctx.fillStyle = '#FFF8F6';
@@ -701,9 +752,18 @@ export class StardewCabinRenderer {
     ctx.fillStyle = '#8F5322';
     ctx.fillRect(x0, 134, 8, 34);
 
-    // 2 Bookcases flanking fireplace (just like Stardew image!)
+    // 2 Static Bookcases flanking fireplace
     this.drawBookcase(ctx, 256, 44);
     this.drawBookcase(ctx, 392, 44);
+  }
+
+  private drawStardewCabinShell(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    s: StardewRenderState
+  ): void {
+    this.ensureCabinShellCache();
+    ctx.drawImage(this.cabinShellCache, 0, 0);
 
     // 2 Windows overlooking the snowy forest (x=204 & x=440)
     this.drawWindow(ctx, 204, 34, 46, 42, t, s.snowflakes, s.windowsDecorated);
@@ -1195,7 +1255,7 @@ export class StardewCabinRenderer {
     t: number,
     s: StardewRenderState
   ): void {
-    const fp = getItemFootprint(item.type);
+    const fp = getItemFootprint(item.type, item.rotation);
     ctx.save();
     ctx.fillStyle = valid ? 'rgba(34, 197, 94, 0.32)' : 'rgba(239, 68, 68, 0.38)';
     ctx.strokeStyle = valid ? '#4ADE80' : '#F87171';
@@ -1216,9 +1276,11 @@ export class StardewCabinRenderer {
   ): void {
     const x = Math.round(item.x);
     const y = Math.round(item.y);
+    const rot = item.rotation;
+    const sideways = rot === 1 || rot === 3;
 
     if (selected) {
-      const fp = getItemFootprint(item.type);
+      const fp = getItemFootprint(item.type, rot);
       ctx.strokeStyle = '#FEF08A';
       ctx.lineWidth = 1;
       ctx.strokeRect(
@@ -1232,8 +1294,8 @@ export class StardewCabinRenderer {
     switch (item.type) {
       case 'rug_red':
       case 'rug_green': {
-        const w = 60;
-        const h = 36;
+        const w = sideways ? 36 : 60;
+        const h = sideways ? 60 : 36;
         const rx = x - Math.floor(w / 2);
         const ry = y - Math.floor(h / 2);
         const isRed = item.type === 'rug_red';
@@ -1247,11 +1309,19 @@ export class StardewCabinRenderer {
         ctx.fillStyle = 'rgba(18, 8, 5, 0.22)';
         ctx.fillRect(rx - 1, ry + 1, w + 2, h);
 
-        // Woven side tassels
-        for (let ty = ry + 2; ty < ry + h - 2; ty += 3) {
-          ctx.fillStyle = trim;
-          ctx.fillRect(rx - 2.5, ty, 2.5, 1.5);
-          ctx.fillRect(rx + w, ty, 2.5, 1.5);
+        // Woven tassels along the short ends (or top/bottom when vertical)
+        if (sideways) {
+          for (let tx = rx + 2; tx < rx + w - 2; tx += 3) {
+            ctx.fillStyle = trim;
+            ctx.fillRect(tx, ry - 2.5, 1.5, 2.5);
+            ctx.fillRect(tx, ry + h, 1.5, 2.5);
+          }
+        } else {
+          for (let ty = ry + 2; ty < ry + h - 2; ty += 3) {
+            ctx.fillStyle = trim;
+            ctx.fillRect(rx - 2.5, ty, 2.5, 1.5);
+            ctx.fillRect(rx + w, ty, 2.5, 1.5);
+          }
         }
 
         // Outer rug frame + woven inner bands
@@ -1370,14 +1440,47 @@ export class StardewCabinRenderer {
         }
 
         if (s.treeMessed) {
+          // Fallen baubles on the rug/floor
           ctx.fillStyle = '#EF4444';
-          ctx.fillRect(x - 14, y, 3, 3);
+          ctx.fillRect(x - 14, y, 3.5, 3.5);
           ctx.fillStyle = '#FACC15';
-          ctx.fillRect(x + 11, y + 1, 3, 3);
+          ctx.fillRect(x + 11, y + 1, 3.5, 3.5);
+          ctx.fillStyle = '#3B82F6';
+          ctx.fillRect(x - 7, y + 2, 3, 3);
+
+          // Unmistakable flickering warning outline & flying sparks around tree!
+          const sparkFlash = Math.sin(t * 14) > 0;
+          ctx.strokeStyle = sparkFlash ? '#FEF08A' : '#EF4444';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - 20, y - 62, 40, 64);
+
+          for (let sp = 0; sp < 6; sp++) {
+            const ang = t * 5 + sp * 1.05;
+            const sx = Math.round(x + Math.cos(ang) * (15 + (sp % 2) * 5));
+            const sy = Math.round(y - 32 + Math.sin(ang * 1.3) * 18);
+            ctx.fillStyle = sp % 2 === 0 ? '#FEF08A' : '#EF4444';
+            ctx.fillRect(sx - 1, sy - 1, 3, 3);
+            if (sparkFlash) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(sx, sy, 1.5, 1.5);
+            }
+          }
+
+          // Bouncing "FIX TREE!" badge above topper
+          const bob = Math.round(Math.sin(t * 7) * 2);
+          ctx.fillStyle = '#140507';
+          ctx.fillRect(x - 19, y - 78 + bob, 38, 12);
+          ctx.fillStyle = sparkFlash ? '#FEF08A' : '#EF4444';
+          ctx.fillRect(x - 18, y - 77 + bob, 36, 10);
+          ctx.font = 'bold 5.5px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = sparkFlash ? '#450A0A' : '#FFFFFF';
+          ctx.fillText('FIX TREE!', x, y - 69.5 + bob);
+          ctx.textAlign = 'left';
         }
 
         // Detailed Five-Pointed Golden Topper Star
-        const starOff = s.treeMessed ? 3 : 0;
+        const starOff = s.treeMessed ? (Math.sin(t * 10) > 0 ? 4 : -4) : 0;
         ctx.fillStyle = '#78350F';
         ctx.fillRect(x - 1.5 + starOff, y - 62.5, 3, 9);
         ctx.fillRect(x - 5 + starOff, y - 59.5, 10, 3);
@@ -1392,7 +1495,44 @@ export class StardewCabinRenderer {
       }
 
       case 'sofa': {
-        const flip = item.rotation === 1;
+        if (sideways) {
+          // Vertical Side-Profile Sofa (facing Right if rot===1, Left if rot===3)
+          const faceRight = rot === 1;
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+          ctx.fillRect(x - 10, y - 34, 20, 38);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 10, y - 39, 20, 40);
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(x - 9, y - 38, 18, 38);
+          // Tall tufted backrest along left (rot===1) or right (rot===3)
+          const backX = faceRight ? x - 9 : x + 2;
+          const seatX = faceRight ? x - 2 : x - 9;
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(backX, y - 36, 7, 34);
+          ctx.fillStyle = '#B91C1C';
+          ctx.fillRect(backX + 1, y - 35, 5, 15);
+          ctx.fillRect(backX + 1, y - 18, 5, 15);
+          // Plush crimson seat cushions facing sideways
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(seatX, y - 34, 11, 14);
+          ctx.fillRect(seatX, y - 18, 11, 14);
+          ctx.fillStyle = '#F87171';
+          ctx.fillRect(seatX + 1, y - 34, 9, 2);
+          ctx.fillRect(seatX + 1, y - 18, 9, 2);
+          // Rolled armrests at top & bottom ends
+          ctx.fillStyle = '#4A220B';
+          ctx.fillRect(x - 9, y - 38, 18, 4);
+          ctx.fillRect(x - 9, y - 4, 18, 4);
+          // Throw blanket + pillow
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(seatX + 2, y - 14, 7, 8);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(seatX + 3, y - 12, 5, 2);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(seatX + 2, y - 33, 6, 6);
+          break;
+        }
+        const backView = rot === 2;
         // Shadow + carved wooden bun legs
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
         ctx.fillRect(x - 21, y - 1, 42, 4);
@@ -1408,20 +1548,32 @@ export class StardewCabinRenderer {
         ctx.fillStyle = '#8F5127';
         ctx.fillRect(x - 20, y - 18, 40, 2);
 
+        if (backView) {
+          // Facing Up/Back toward fireplace/back wall: show solid carved oak & crimson upholstered back
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillRect(x - 19, y - 15, 38, 11);
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(x - 18, y - 14, 36, 9);
+          ctx.fillStyle = '#4A220B';
+          ctx.fillRect(x - 21, y - 12, 3, 10);
+          ctx.fillRect(x + 18, y - 12, 3, 10);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 14, y - 16, 8, 5);
+          break;
+        }
+
         // Tufted crimson backrest cushions
         ctx.fillStyle = '#991B1B';
         ctx.fillRect(x - 18, y - 16, 36, 9);
         ctx.fillStyle = '#B91C1C';
         ctx.fillRect(x - 17, y - 15, 16, 7);
         ctx.fillRect(x + 1, y - 15, 16, 7);
-        // Tufted diamond button indents
         ctx.fillStyle = '#7F1D1D';
         ctx.fillRect(x - 12, y - 12, 1.5, 1.5);
         ctx.fillRect(x - 6, y - 12, 1.5, 1.5);
         ctx.fillRect(x + 5, y - 12, 1.5, 1.5);
         ctx.fillRect(x + 11, y - 12, 1.5, 1.5);
 
-        // Seat cushions with highlight piping
         ctx.fillStyle = '#DC2626';
         ctx.fillRect(x - 17, y - 8, 16, 5);
         ctx.fillRect(x + 1, y - 8, 16, 5);
@@ -1429,7 +1581,6 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 16, y - 8, 14, 1.5);
         ctx.fillRect(x + 2, y - 8, 14, 1.5);
 
-        // Rolled wooden & velvet armrests
         ctx.fillStyle = '#4A220B';
         ctx.fillRect(x - 21, y - 12, 4, 10);
         ctx.fillRect(x + 17, y - 12, 4, 10);
@@ -1437,62 +1588,107 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 20, y - 12, 3, 2);
         ctx.fillRect(x + 17, y - 12, 3, 2);
 
-        // Cozy snowy-white & gold throw pillows + knitted throw blanket on one side
-        const blankX = flip ? x + 9 : x - 16;
         ctx.fillStyle = '#FFF8F6';
-        ctx.fillRect(blankX, y - 11, 7, 9);
+        ctx.fillRect(x - 16, y - 11, 7, 9);
         ctx.fillStyle = '#15803D';
-        ctx.fillRect(blankX + 1, y - 9, 5, 2);
+        ctx.fillRect(x - 15, y - 9, 5, 2);
         ctx.fillStyle = '#FACC15';
-        ctx.fillRect(blankX + 1, y - 5, 5, 1.5);
-        // Opposite corner festive throw pillow
-        const pilX = flip ? x - 15 : x + 9;
+        ctx.fillRect(x - 15, y - 5, 5, 1.5);
         ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(pilX, y - 13, 6, 5);
+        ctx.fillRect(x + 9, y - 13, 6, 5);
         ctx.fillStyle = '#FFF8F6';
-        ctx.fillRect(pilX + 1, y - 12, 4, 3);
+        ctx.fillRect(x + 10, y - 12, 4, 3);
         break;
       }
 
       case 'armchair': {
-        const flip = item.rotation === 1;
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
         ctx.fillRect(x - 11, y - 1, 22, 4);
-        // Wooden legs
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 9, y - 3, 3, 3.5);
         ctx.fillRect(x + 6, y - 3, 3, 3.5);
 
-        // Wingback silhouette
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 11.5, y - 18.5, 23, 17);
         ctx.fillStyle = '#5C2E12';
         ctx.fillRect(x - 10.5, y - 17.5, 21, 15);
+        if (rot === 2) {
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillRect(x - 9.5, y - 16, 19, 12);
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(x - 8, y - 14.5, 16, 9);
+          break;
+        }
+        if (sideways) {
+          const faceRight = rot === 1;
+          const backX = faceRight ? x - 10 : x + 4;
+          const seatX = faceRight ? x - 4 : x - 10;
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(backX, y - 16, 6, 12);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(seatX, y - 11, 13, 7);
+          ctx.fillStyle = '#F87171';
+          ctx.fillRect(seatX + 1, y - 11, 11, 2);
+          ctx.fillStyle = '#8F5127';
+          ctx.fillRect(x - 10.5, y - 15, 21, 3);
+          ctx.fillRect(x - 10.5, y - 5, 21, 3);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(faceRight ? x - 4 : x - 1, y - 14, 5, 4);
+          break;
+        }
         ctx.fillStyle = '#991B1B';
         ctx.fillRect(x - 9, y - 16, 18, 11);
         ctx.fillStyle = '#B91C1C';
         ctx.fillRect(x - 7.5, y - 15, 15, 8);
-        // Rolled arms
         ctx.fillStyle = '#8F5127';
         ctx.fillRect(x - 10.5, y - 10, 3, 7);
         ctx.fillRect(x + 7.5, y - 10, 3, 7);
-        // Seat cushion
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(flip ? x - 7 : x - 6, y - 8, 13, 5);
+        ctx.fillRect(x - 6, y - 8, 13, 5);
         ctx.fillStyle = '#F87171';
-        ctx.fillRect(flip ? x - 6 : x - 5, y - 8, 11, 1.5);
-        // Cozy knitted white pillow
+        ctx.fillRect(x - 5, y - 8, 11, 1.5);
         ctx.fillStyle = '#FFF8F6';
-        ctx.fillRect(flip ? x - 6 : x + 1, y - 13, 5, 5);
+        ctx.fillRect(x + 1, y - 13, 5, 5);
         ctx.fillStyle = '#15803D';
-        ctx.fillRect(flip ? x - 5 : x + 2, y - 11, 3, 1.5);
+        ctx.fillRect(x + 2, y - 11, 3, 1.5);
         break;
       }
 
       case 'table': {
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+          ctx.fillRect(x - 12, y - 31, 24, 34);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 10, y - 7, 3.5, 8);
+          ctx.fillRect(x + 6.5, y - 7, 3.5, 8);
+          ctx.fillRect(x - 12, y - 33, 24, 29);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 11, y - 7, 22, 2);
+          ctx.fillStyle = '#A86231';
+          ctx.fillRect(x - 11, y - 32, 22, 25);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 5, y - 30, 10, 21);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 5, y - 27, 10, 2);
+          ctx.fillRect(x - 5, y - 13, 10, 2);
+          const tblCookies = item.cookiesLeft ?? 6;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(x - 3, y - 16, 6, 5);
+          if (tblCookies > 0) {
+            ctx.fillStyle = '#B45309';
+            ctx.fillRect(x - 2, y - 15, 2, 2);
+            ctx.fillRect(x + 0.5, y - 14, 2, 2);
+          }
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 3, y - 22, 6, 2);
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(x - 1, y - 24, 2, 2);
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(x - 1, y - 26, 2, 2);
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
         ctx.fillRect(x - 17, y - 1, 34, 4);
-        // Carved oak table legs
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 15.5, y - 7, 4.5, 8);
         ctx.fillRect(x + 11, y - 7, 4.5, 8);
@@ -1500,28 +1696,23 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 14.5, y - 6, 2.5, 6);
         ctx.fillRect(x + 12, y - 6, 2.5, 6);
 
-        // Tabletop slab + beveled oak rim
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 18, y - 20, 36, 15);
         ctx.fillStyle = '#7C3E18';
         ctx.fillRect(x - 17, y - 8, 34, 2);
         ctx.fillStyle = '#A86231';
         ctx.fillRect(x - 17, y - 19, 34, 11);
-        // Wood plank lines
         ctx.fillStyle = '#8F5127';
         ctx.fillRect(x - 17, y - 15, 34, 1);
         ctx.fillRect(x - 17, y - 11, 34, 1);
 
-        // Snowy white holiday runner + festive crimson stripe borders
         ctx.fillStyle = '#FFF8F6';
         ctx.fillRect(x - 14, y - 17, 28, 7);
         ctx.fillStyle = '#DC2626';
         ctx.fillRect(x - 10, y - 17, 2, 7);
         ctx.fillRect(x + 8, y - 17, 2, 7);
 
-        // Centerpiece: Golden Candlestick + Dynamic Cookie/Treat Platter + Cocoa Mugs
         const tblCookies = item.cookiesLeft ?? 6;
-        // Platter on right
         ctx.fillStyle = '#FFF8F6';
         ctx.fillRect(x + 3, y - 16.5, 8, 5.5);
         ctx.fillStyle = '#CBD5E1';
@@ -1535,18 +1726,15 @@ export class StardewCabinRenderer {
             ctx.fillRect(x + 5.5, y - 14.5, 2.5, 2);
           }
         } else {
-          // Tiny golden crumbs when eaten!
           ctx.fillStyle = '#D97706';
           ctx.fillRect(x + 5, y - 14, 1, 1);
           ctx.fillRect(x + 8, y - 15, 1, 1);
         }
-        // Cocoa mugs on left
         ctx.fillStyle = '#DC2626';
         ctx.fillRect(x - 10, y - 16, 3, 3);
         ctx.fillStyle = '#FFF8F6';
         ctx.fillRect(x - 9.5, y - 16, 2, 1);
         ctx.fillRect(x - 7, y - 14, 2.5, 2.5);
-        // Holly sprig & golden glowing candle centerpiece
         ctx.fillStyle = '#15803D';
         ctx.fillRect(x - 3, y - 14, 6, 2);
         ctx.fillStyle = '#FACC15';
@@ -1562,12 +1750,39 @@ export class StardewCabinRenderer {
       }
 
       case 'chair': {
-        const flip = item.rotation === 1;
         ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
         ctx.fillRect(x - 6, y - 1, 12, 3);
+        if (sideways) {
+          const faceRight = rot === 1;
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 6, y - 14.5, 12, 15);
+          // Vertical backrest on left (rot===1) or right (rot===3)
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(faceRight ? x - 5 : x + 2, y - 14, 3, 10);
+          ctx.fillStyle = '#A86231';
+          ctx.fillRect(faceRight ? x - 5 : x + 2, y - 14, 3, 2);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(faceRight ? x - 2 : x - 5, y - 7, 7, 4);
+          ctx.fillStyle = '#F87171';
+          ctx.fillRect(faceRight ? x - 1 : x - 4, y - 7, 5, 1.5);
+          ctx.fillStyle = '#4A220B';
+          ctx.fillRect(x - 4.5, y - 3, 2, 3);
+          ctx.fillRect(x + 2.5, y - 3, 2, 3);
+          break;
+        }
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 6.5, y - 14.5, 13, 15);
-        // Slatted wooden spindle backrest
+        if (rot === 2) {
+          // Backrest facing camera
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(x - 5.5, y - 14, 11, 11);
+          ctx.fillStyle = '#A86231';
+          ctx.fillRect(x - 5.5, y - 14, 11, 2);
+          ctx.fillRect(x - 4, y - 11, 2, 7);
+          ctx.fillRect(x - 1, y - 11, 2, 7);
+          ctx.fillRect(x + 2, y - 11, 2, 7);
+          break;
+        }
         ctx.fillStyle = '#5C2E12';
         ctx.fillRect(x - 5.5, y - 14, 11, 8);
         ctx.fillStyle = '#A86231';
@@ -1575,11 +1790,10 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 4, y - 12, 2, 5);
         ctx.fillRect(x - 1, y - 12, 2, 5);
         ctx.fillRect(x + 2, y - 12, 2, 5);
-        // Upholstered crimson cushion + legs
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(flip ? x - 5.5 : x - 4.5, y - 7, 10, 4);
+        ctx.fillRect(x - 5, y - 7, 10, 4);
         ctx.fillStyle = '#F87171';
-        ctx.fillRect(flip ? x - 4.5 : x - 3.5, y - 7, 8, 1.5);
+        ctx.fillRect(x - 4, y - 7, 8, 1.5);
         ctx.fillStyle = '#4A220B';
         ctx.fillRect(x - 5, y - 3, 2.5, 3);
         ctx.fillRect(x + 2.5, y - 3, 2.5, 3);
@@ -1746,7 +1960,45 @@ export class StardewCabinRenderer {
       }
 
       case 'piano': {
-        const flip = item.rotation === 1;
+        if (sideways) {
+          const faceRight = rot === 1;
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
+          ctx.fillRect(x - 11, y - 33, 22, 36);
+          const cabX = faceRight ? x - 11 : x;
+          const keyX = faceRight ? x - 1 : x - 7;
+          const benchX = faceRight ? x + 5 : x - 11;
+          // Upright cabinet vertically
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(cabX, y - 36, 12, 35);
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(cabX + 1, y - 35, 10, 33);
+          // Vertical ivory & ebony keyboard strip
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(keyX, y - 31, 6, 26);
+          ctx.fillStyle = '#0F172A';
+          for (let ky = y - 29; ky < y - 7; ky += 4) {
+            ctx.fillRect(keyX + 1, ky, 3, 1.5);
+          }
+          // Velvet bench beside keyboard
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(benchX, y - 26, 6, 16);
+          ctx.fillStyle = '#B91C1C';
+          ctx.fillRect(benchX + 1, y - 25, 4, 14);
+          if (s.pianoPlayBeacon) {
+            const bob = Math.round(Math.sin(t * 6) * 2);
+            ctx.fillStyle = '#140507';
+            ctx.fillRect(x - 19, y - 47 + bob, 38, 12);
+            ctx.fillStyle = '#FEF08A';
+            ctx.fillRect(x - 18, y - 46 + bob, 36, 10);
+            ctx.font = 'bold 5.5px "Silkscreen", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#7F1D1D';
+            ctx.fillText('PLAY PIANO!', x, y - 38.5 + bob);
+            ctx.textAlign = 'left';
+          }
+          break;
+        }
+        const flip = rot === 2;
         ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
         ctx.fillRect(x - 18, y - 1, 36, 4);
         // Upright Mahogany Piano Body
@@ -1777,27 +2029,26 @@ export class StardewCabinRenderer {
           ctx.fillStyle = '#FDE047';
           ctx.fillRect(flip ? x - 14 : x + 12, y - 30, 2, 2);
         }
-        // Ivory & ebony keyboard strip
-        ctx.fillStyle = '#1E0F0A';
-        ctx.fillRect(x - 16, y - 14, 32, 5);
-        ctx.fillStyle = '#FFF8F6';
-        ctx.fillRect(x - 15, y - 13, 30, 3.5);
-        ctx.fillStyle = '#0F172A';
-        for (let kx = x - 13; kx < x + 13; kx += 4) {
-          ctx.fillRect(kx, y - 13, 1.5, 2);
+        if (!flip) {
+          ctx.fillStyle = '#1E0F0A';
+          ctx.fillRect(x - 16, y - 14, 32, 5);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 15, y - 13, 30, 3.5);
+          ctx.fillStyle = '#0F172A';
+          for (let kx = x - 13; kx < x + 13; kx += 4) {
+            ctx.fillRect(kx, y - 13, 1.5, 2);
+          }
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(x - 3, y - 3, 1.5, 2);
+          ctx.fillRect(x + 1.5, y - 3, 1.5, 2);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 10, y - 5, 20, 6);
+          ctx.fillStyle = '#B91C1C';
+          ctx.fillRect(x - 9, y - 4.5, 18, 2.5);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 8, y - 2, 2, 3);
+          ctx.fillRect(x + 6, y - 2, 2, 3);
         }
-        // Brass foot pedals
-        ctx.fillStyle = '#FACC15';
-        ctx.fillRect(x - 3, y - 3, 1.5, 2);
-        ctx.fillRect(x + 1.5, y - 3, 1.5, 2);
-        // Crimson velvet piano bench in front
-        ctx.fillStyle = '#241006';
-        ctx.fillRect(x - 10, y - 5, 20, 6);
-        ctx.fillStyle = '#B91C1C';
-        ctx.fillRect(x - 9, y - 4.5, 18, 2.5);
-        ctx.fillStyle = '#7C3E18';
-        ctx.fillRect(x - 8, y - 2, 2, 3);
-        ctx.fillRect(x + 6, y - 2, 2, 3);
 
         // Bouncing golden music-note beacon when everyone is gathered & ready to play piano!
         if (s.pianoPlayBeacon) {
@@ -1880,7 +2131,32 @@ export class StardewCabinRenderer {
       }
 
       case 'cocoa_cart': {
-        const flip = item.rotation === 1;
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+          ctx.fillRect(x - 9, y - 27, 18, 29);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 9, y - 28, 18, 27);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 8, y - 27, 16, 25);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 7, y - 26, 14, 22);
+          ctx.fillStyle = '#DC2626';
+          for (let cy = y - 25; cy < y - 6; cy += 5) {
+            ctx.fillRect(x - 7, cy, 14, 2.5);
+          }
+          const ky = rot === 1 ? y - 24 : y - 14;
+          ctx.fillStyle = '#B45309';
+          ctx.fillRect(x - 3.5, ky, 7, 7);
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(x - 1.5, ky - 1.5, 3, 1.5);
+          const my = rot === 1 ? y - 11 : y - 23;
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 3, my, 3, 3);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x + 1, my, 3, 3);
+          break;
+        }
+        const flip = rot === 2;
         ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
         ctx.fillRect(x - 13, y - 1, 26, 3.5);
         // Wooden sideboard cart frame + brass wheels
@@ -2018,6 +2294,25 @@ export class StardewCabinRenderer {
 
       case 'cookie_table': {
         const count = item.cookiesLeft ?? 8;
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+          ctx.fillRect(x - 10, y - 32, 20, 34);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 10, y - 34, 20, 33);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 9, y - 33, 18, 31);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 7, y - 31, 14, 27);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(x - 5, y - 27, 10, 19);
+          for (let ci = 0; ci < count && ci < 8; ci++) {
+            const cx = ci % 2 === 0 ? -3 : 1;
+            const cy = -25 + Math.floor(ci / 2) * 4.5;
+            ctx.fillStyle = ci % 2 === 0 ? '#D97706' : '#B45309';
+            ctx.fillRect(x + cx, y + cy, 2.5, 2.5);
+          }
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
         ctx.fillRect(x - 16, y - 1, 32, 4);
         // Oak legs
@@ -2078,6 +2373,27 @@ export class StardewCabinRenderer {
 
       case 'punch_table': {
         const slices = item.cookiesLeft ?? 6;
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+          ctx.fillRect(x - 9, y - 29, 18, 31);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 9, y - 30, 18, 29);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 8, y - 29, 16, 27);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 6, y - 27, 12, 23);
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillRect(x - 4.5, y - 25, 9, 8);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 3.5, y - 24, 7, 6);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(x - 4.5, y - 14, 9, 8);
+          for (let si = 0; si < Math.min(slices, 4); si++) {
+            ctx.fillStyle = '#5C2E12';
+            ctx.fillRect(x - 3 + (si % 2) * 3.5, y - 13 + Math.floor(si / 2) * 3.5, 2.5, 2.5);
+          }
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
         ctx.fillRect(x - 14, y - 1, 28, 3.5);
         // Mahogany sideboard legs
@@ -2116,6 +2432,27 @@ export class StardewCabinRenderer {
       }
 
       case 'bookshelf_xmas': {
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
+          ctx.fillRect(x - 8, y - 32, 16, 34);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 8, y - 34, 16, 34);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 7, y - 33, 14, 32);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 8, y - 35, 16, 3);
+          const sCols = ['#DC2626', '#16A34A', '#2563EB', '#FACC15'];
+          for (let row = 0; row < 3; row++) {
+            const sy = y - 28 + row * 9;
+            ctx.fillStyle = '#2A1208';
+            ctx.fillRect(x - 5, sy, 10, 7);
+            for (let b = 0; b < 3; b++) {
+              ctx.fillStyle = sCols[(b + row) % sCols.length];
+              ctx.fillRect(x - 4 + b * 3, sy + 1, 2.2, 6);
+            }
+          }
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.38)';
         ctx.fillRect(x - 15, y - 1, 30, 4);
         ctx.fillStyle = '#241006';
@@ -2145,6 +2482,25 @@ export class StardewCabinRenderer {
       }
 
       case 'hearth_bench': {
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
+          ctx.fillRect(x - 9, y - 32, 18, 34);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 8, y - 34, 16, 34);
+          ctx.fillStyle = '#5C2E12';
+          ctx.fillRect(x - 7, y - 33, 14, 32);
+          ctx.fillStyle = '#991B1B';
+          ctx.fillRect(x - 6, y - 31, 12, 28);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 4, y - 30, 8, 26);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 5, y - 32, 10, 4);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(x - 5, y - 6, 10, 4);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 5, y - 20, 10, 8);
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.36)';
         ctx.fillRect(x - 17, y - 1, 34, 4);
         ctx.fillStyle = '#241006';
@@ -2155,14 +2511,12 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 15, y - 12, 30, 6);
         ctx.fillStyle = '#DC2626';
         ctx.fillRect(x - 14, y - 12, 28, 3);
-        // Rolled bolsters & patterned blanket
         ctx.fillStyle = '#FFF8F6';
         ctx.fillRect(x - 15, y - 14, 4, 4);
         ctx.fillStyle = '#FEF08A';
         ctx.fillRect(x + 11, y - 14, 4, 4);
         ctx.fillStyle = '#15803D';
         ctx.fillRect(x - 4, y - 12, 8, 6);
-        // Turned oak legs
         ctx.fillStyle = '#4A220B';
         ctx.fillRect(x - 14, y - 3, 3, 4);
         ctx.fillRect(x + 11, y - 3, 3, 4);
@@ -2171,13 +2525,39 @@ export class StardewCabinRenderer {
 
       case 'dinner_roast': {
         const slices = item.cookiesLeft ?? 6;
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
+          ctx.fillRect(x - 11, y - 35, 22, 38);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 11, y - 37, 22, 36);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 10, y - 36, 20, 34);
+          ctx.fillStyle = '#FFF8F6';
+          ctx.fillRect(x - 5, y - 34, 10, 30);
+          ctx.fillStyle = '#B91C1C';
+          ctx.fillRect(x - 2, y - 34, 4, 30);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(x - 4, y - 24, 8, 10);
+          if (slices > 0) {
+            ctx.fillStyle = '#B45309';
+            ctx.fillRect(x - 3, y - 23, 6, 8);
+            ctx.fillStyle = '#D97706';
+            ctx.fillRect(x - 2, y - 22, 4, 5);
+          }
+          const flameV = Math.sin(t * 11) > 0 ? '#FEF08A' : '#FACC15';
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(x - 1, y - 32, 2, 3);
+          ctx.fillRect(x - 1, y - 10, 2, 3);
+          ctx.fillStyle = flameV;
+          ctx.fillRect(x - 1, y - 34, 2, 2);
+          ctx.fillRect(x - 1, y - 12, 2, 2);
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.4)';
         ctx.fillRect(x - 19, y - 1, 38, 4.5);
-        // Carved oak legs
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 16, y - 8, 4, 9);
         ctx.fillRect(x + 12, y - 8, 4, 9);
-        // Rich banquet tabletop + snowy festive runner
         ctx.fillStyle = '#241006';
         ctx.fillRect(x - 20, y - 19, 40, 14);
         ctx.fillStyle = '#7C3E18';
@@ -2186,7 +2566,6 @@ export class StardewCabinRenderer {
         ctx.fillRect(x - 17, y - 17, 34, 8);
         ctx.fillStyle = '#B91C1C';
         ctx.fillRect(x - 17, y - 14, 34, 2);
-        // Golden Holiday Roast Platter in center
         ctx.fillStyle = '#CBD5E1';
         ctx.fillRect(x - 7, y - 19, 14, 7);
         ctx.fillStyle = '#FFFFFF';
@@ -2200,7 +2579,6 @@ export class StardewCabinRenderer {
           ctx.fillRect(x - 5.5, y - 17, 2, 1.5);
           ctx.fillRect(x + 3.5, y - 17, 2, 1.5);
         }
-        // Flickering brass candlesticks flanking the roast
         const flame = Math.sin(t * 11) > 0 ? '#FEF08A' : '#FACC15';
         ctx.fillStyle = '#FACC15';
         ctx.fillRect(x - 14, y - 21, 2, 4);
@@ -2244,6 +2622,26 @@ export class StardewCabinRenderer {
       }
 
       case 'train_set': {
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
+          ctx.fillRect(x - 10, y - 31, 20, 33);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 10, y - 32, 20, 32);
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(x - 8, y - 30, 16, 28);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 6, y - 28, 12, 24);
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillRect(x - 3.5, y - 24, 7, 16);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 2, y - 19, 4, 5);
+          const ang = t * 2.2;
+          const tx = Math.round(x + Math.cos(ang) * 4);
+          const ty = Math.round(y - 16 + Math.sin(ang) * 10);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(tx - 2, ty - 2, 4, 5);
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.3)';
         ctx.fillRect(x - 16, y - 1, 32, 4);
         // Snowy evergreen diorama board & oval rail track
@@ -2315,6 +2713,19 @@ export class StardewCabinRenderer {
       }
 
       case 'wreath_stand': {
+        if (sideways) {
+          ctx.fillStyle = 'rgba(18, 8, 5, 0.34)';
+          ctx.fillRect(x - 6, y - 24, 12, 26);
+          ctx.fillStyle = '#241006';
+          ctx.fillRect(x - 3, y - 29, 6, 28);
+          ctx.fillStyle = '#7C3E18';
+          ctx.fillRect(x - 2, y - 28, 4, 26);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(x - 5, y - 31, 10, 20);
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(x - 2, y - 22, 4, 4);
+          break;
+        }
         ctx.fillStyle = 'rgba(18, 8, 5, 0.34)';
         ctx.fillRect(x - 12, y - 1, 24, 3.5);
         // Twin wooden arch posts
@@ -2562,14 +2973,26 @@ export class StardewCabinRenderer {
           : 'rgba(74, 222, 128, 0.15)';
       for (const item of s.furniture) {
         if (!item.placed) continue;
-        if (item.type === 'tree' && !s.treeMessed) {
-          const tg = ctx.createRadialGradient(item.x, item.y - 30, 6, item.x, item.y - 30, 65);
-          tg.addColorStop(0, glowCol);
-          tg.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = tg;
-          ctx.beginPath();
-          ctx.arc(item.x, item.y - 30, 65, 0, Math.PI * 2);
-          ctx.fill();
+        if (item.type === 'tree') {
+          if (s.treeMessed) {
+            const p = 0.5 + 0.5 * Math.sin(t * 12);
+            const tg = ctx.createRadialGradient(item.x, item.y - 30, 4, item.x, item.y - 30, 56);
+            tg.addColorStop(0, `rgba(254, 240, 138, ${0.28 + p * 0.25})`);
+            tg.addColorStop(0.5, `rgba(239, 68, 68, ${0.14 + p * 0.16})`);
+            tg.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = tg;
+            ctx.beginPath();
+            ctx.arc(item.x, item.y - 30, 56, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const tg = ctx.createRadialGradient(item.x, item.y - 30, 6, item.x, item.y - 30, 65);
+            tg.addColorStop(0, glowCol);
+            tg.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = tg;
+            ctx.beginPath();
+            ctx.arc(item.x, item.y - 30, 65, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else if (item.type === 'lamp' || item.type === 'snowglobe_stand') {
           const lg = ctx.createRadialGradient(item.x, item.y - 20, 4, item.x, item.y - 20, 48);
           lg.addColorStop(0, item.type === 'snowglobe_stand' ? 'rgba(186, 230, 253, 0.2)' : 'rgba(254, 240, 138, 0.24)');
@@ -3063,5 +3486,257 @@ export class StardewCabinRenderer {
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.restore();
+  }
+
+  private drawPostcardPortraitScene(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    s: StardewRenderState
+  ): void {
+    // Eye-Level Third-Person Family Portrait Scene (modeled after warm festive living-room studio portrait!)
+    // 1. Deep Rustic Walnut Cabin Wood Wall Backdrop
+    ctx.fillStyle = '#2B150C';
+    ctx.fillRect(0, 0, WORLD_W, 240);
+    for (let px = 0; px < WORLD_W; px += 18) {
+      ctx.fillStyle = (px / 18) % 2 === 0 ? '#381B10' : '#26120A';
+      ctx.fillRect(px, 0, 16, 240);
+      ctx.fillStyle = '#1E0D07';
+      ctx.fillRect(px + 16, 0, 2, 240);
+    }
+
+    // 2. Centered Large Red-Framed Snowy Winter Window (x: 184..376, y: 16..188)
+    const wx = 184;
+    const wy = 16;
+    const ww = 192;
+    const wh = 164;
+    // Deep forest snowfall outside window glass
+    ctx.fillStyle = '#0F1E3D';
+    ctx.fillRect(wx + 6, wy + 6, ww - 12, wh - 12);
+    ctx.fillStyle = '#1E3A5F';
+    ctx.fillRect(wx + 6, wy + 72, ww - 12, wh - 78);
+    // Snowy pines outside glass
+    for (const [px, py, sc] of [
+      [wx + 32, wy + 128, 1.35],
+      [wx + 68, wy + 118, 1.1],
+      [wx + 126, wy + 124, 1.25],
+      [wx + 162, wy + 132, 1.15],
+    ]) {
+      this.drawOutdoorSnowyPine(ctx, px, py, sc);
+    }
+    // Twinkling window snow
+    for (let i = 0; i < 24; i++) {
+      const fx = wx + 10 + ((i * 37 + Math.floor(t * 12)) % (ww - 20));
+      const fy = wy + 10 + ((i * 29 + Math.floor(t * 18)) % (wh - 24));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(fx, fy, 2, 2);
+    }
+    // Painted Crimson Window Frame + Center Mullion & Panes
+    ctx.fillStyle = '#7F1D1D';
+    ctx.fillRect(wx, wy, ww, 8);
+    ctx.fillRect(wx, wy + wh - 8, ww, 8);
+    ctx.fillRect(wx, wy, 8, wh);
+    ctx.fillRect(wx + ww - 8, wy, 8, wh);
+    ctx.fillRect(wx + ww / 2 - 4, wy, 8, wh);
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(wx + 2, wy + 2, ww - 4, 4);
+    ctx.fillRect(wx + 2, wy + wh - 6, ww - 4, 4);
+    ctx.fillRect(wx + 2, wy + 2, 4, wh - 4);
+    ctx.fillRect(wx + ww - 6, wy + 2, 4, wh - 4);
+    ctx.fillRect(wx + ww / 2 - 2, wy + 2, 4, wh - 4);
+    // Horizontal crossbars
+    ctx.fillStyle = '#991B1B';
+    ctx.fillRect(wx + 4, wy + 66, ww - 8, 4);
+    ctx.fillRect(wx + 4, wy + 116, ww - 8, 4);
+
+    // 3. Red Velvet Drapes + Rustic Wooden Ladder & Glowing Red Lantern on Left (x: 16..182)
+    ctx.fillStyle = '#7F1D1D';
+    ctx.fillRect(148, 0, 38, 224);
+    ctx.fillStyle = '#991B1B';
+    ctx.fillRect(154, 0, 12, 224);
+    ctx.fillRect(172, 0, 10, 224);
+    // Wooden ladder leaning on left wall with plaid throw & glowing lantern
+    ctx.fillStyle = '#4A220B';
+    ctx.fillRect(88, 10, 8, 218);
+    ctx.fillRect(132, 10, 8, 218);
+    for (let ry = 36; ry < 210; ry += 38) {
+      ctx.fillStyle = '#6B3E26';
+      ctx.fillRect(92, ry, 42, 6);
+    }
+    // Tartan blanket draped over ladder rung
+    ctx.fillStyle = '#991B1B';
+    ctx.fillRect(94, 72, 38, 36);
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(94, 84, 38, 6);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(108, 72, 3, 36);
+    // Hanging red barn lantern on top rung
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(66, 26, 20, 26);
+    ctx.fillStyle = Math.sin(t * 9) > -0.3 ? '#FEF08A' : '#FACC15';
+    ctx.fillRect(70, 33, 12, 14);
+
+    // Plaid cushioned window bench + red reindeer pillow below window
+    ctx.fillStyle = '#7F1D1D';
+    ctx.fillRect(wx - 4, wy + wh - 2, ww + 8, 32);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(wx, wy + wh, ww, 14);
+    ctx.fillStyle = '#FFF8F6';
+    for (let cx = wx + 8; cx < wx + ww - 8; cx += 18) {
+      ctx.fillRect(cx, wy + wh, 6, 14);
+    }
+    // Reindeer throw pillow on left sill
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(wx + 8, wy + wh - 26, 24, 24);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(wx + 14, wy + wh - 20, 12, 12);
+
+    // 4. Left Cozy Mini Pine Tree & Wrapped Gifts (x: 56..158)
+    this.drawOutdoorSnowyPine(ctx, 74, 174, 2.2);
+    // Twinkling warm lights on left tree
+    const pal = CHRISTMAS_CYCLE_PALETTE;
+    const cyc = Math.floor(t * 2.2);
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = pal[(i + cyc) % pal.length];
+      ctx.fillRect(58 + (i % 3) * 14, 134 + Math.floor(i / 3) * 18, 3.5, 3.5);
+    }
+    // Kraft gift box with red ribbon + red barn lantern on left floor
+    ctx.fillStyle = '#A16207';
+    ctx.fillRect(56, 210, 44, 34);
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(58, 212, 40, 30);
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(75, 210, 6, 34);
+    ctx.fillRect(56, 224, 44, 5);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(118, 202, 16, 24);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(122, 209, 8, 10);
+
+    // 5. Grand Glowing Right Christmas Tree & Gift Pile (x: 392..546)
+    const tx = 472;
+    const ty = 236;
+    const treeTiers = [
+      { dy: -74, hw: 78, h: 52 },
+      { dy: -122, hw: 62, h: 48 },
+      { dy: -164, hw: 46, h: 44 },
+      { dy: -200, hw: 30, h: 38 },
+      { dy: -228, hw: 16, h: 28 },
+    ];
+    for (const tr of treeTiers) {
+      for (let dy = 0; dy < tr.h; dy++) {
+        const w = Math.max(4, Math.round(((dy + 2) / tr.h) * tr.hw * 2));
+        const lx = tx - Math.floor(w / 2);
+        ctx.fillStyle = dy > tr.h - 4 ? '#062312' : dy < 6 ? '#16A34A' : '#14532D';
+        ctx.fillRect(lx, ty + tr.dy + dy, w, 1);
+      }
+    }
+    // Warm golden & festive bokeh string lights + ornaments across big right tree
+    for (let i = 0; i < 28; i++) {
+      const row = i % 5;
+      const spread = 14 + row * 12;
+      const ox = tx - spread + ((i * 23) % (spread * 2));
+      const oy = ty - 208 + i * 6.5;
+      ctx.fillStyle = i % 3 === 0 ? '#FEF08A' : pal[(i + cyc) % pal.length];
+      ctx.fillRect(ox, oy, 4, 4);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(ox + 1, oy + 1, 1.5, 1.5);
+    }
+    // Golden star topper
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(tx - 4, ty - 238, 8, 12);
+    ctx.fillRect(tx - 10, ty - 234, 20, 6);
+    // Wrapped gifts on right
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(436, 212, 46, 30);
+    ctx.fillStyle = '#FFF8F6';
+    ctx.fillRect(456, 212, 6, 30);
+    ctx.fillRect(436, 224, 46, 5);
+    ctx.fillStyle = '#15803D';
+    ctx.fillRect(488, 220, 38, 24);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(504, 220, 5, 24);
+
+    // 6. Warm Wooden Plank Floor Foreground (y: 238..315)
+    for (let fx = 0; fx < WORLD_W; fx += 40) {
+      ctx.fillStyle = (fx / 40) % 2 === 0 ? '#6B3E26' : '#5C3521';
+      ctx.fillRect(fx, 238, 38, 77);
+      ctx.fillStyle = '#3B1E0D';
+      ctx.fillRect(fx + 38, 238, 2, 77);
+    }
+
+    // 7. Braided Woven Jute Rug & Red Tartan Plaid Blanket in Foreground Center!
+    ctx.fillStyle = '#451A03';
+    ctx.fillRect(88, 250, 384, 48);
+    ctx.fillStyle = '#C29B61';
+    ctx.fillRect(92, 253, 376, 42);
+    ctx.fillStyle = '#D6B37C';
+    for (let rx = 96; rx < 462; rx += 8) {
+      ctx.fillRect(rx, 255, 5, 38);
+    }
+    // Rich Red & Green Tartan Blanket layered on top of woven rug
+    ctx.fillStyle = '#991B1B';
+    ctx.fillRect(142, 260, 276, 30);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(146, 262, 268, 26);
+    ctx.fillStyle = '#14532D';
+    for (let bx = 158; bx < 406; bx += 28) {
+      ctx.fillRect(bx, 262, 6, 26);
+    }
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(146, 274, 268, 2);
+
+    // Optional earned keepsakes tucked neatly beside blanket (Custom Snowman mini / Sleigh badge)
+    if (s.customSnowman.built) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(114, 240, 14, 14);
+      ctx.fillRect(116, 228, 10, 12);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(115, 238, 12, 3);
+    }
+
+    // 8. Eye-Level Seated Family Portrait Group (centered snugly on rug & plaid blanket!)
+    const flashCheer = s.cameraFlash > 0 || Math.sin(t * 2.5) > 0.6;
+    const poseFor = (idx: number): CharacterPose =>
+      flashCheer && idx % 2 === 0 ? 'wave' : 'sit';
+
+    const portraitLineup: Array<{
+      archetype: GuestNPC['archetype'];
+      px: number;
+      py: number;
+      scale: number;
+      facing: -1 | 1;
+    }> = [
+      { archetype: 'dad', px: 170, py: 266, scale: 2.5, facing: 1 },
+      { archetype: 'grandma', px: 210, py: 268, scale: 2.4, facing: 1 },
+      { archetype: 'player_host', px: 250, py: 270, scale: 2.55, facing: 1 },
+      { archetype: 'lily', px: 286, py: 274, scale: 2.35, facing: 1 },
+      { archetype: 'maya', px: 322, py: 272, scale: 2.45, facing: -1 },
+      { archetype: 'mom', px: 360, py: 268, scale: 2.45, facing: -1 },
+      { archetype: 'uncle', px: 398, py: 266, scale: 2.5, facing: -1 },
+    ];
+
+    for (let i = 0; i < portraitLineup.length; i++) {
+      const m = portraitLineup[i];
+      ctx.save();
+      ctx.translate(m.px, m.py);
+      ctx.scale(m.scale, m.scale);
+      drawPixelCharacter(ctx, m.archetype, 0, 0, m.facing, poseFor(i), 0, t);
+      ctx.restore();
+    }
+
+    // Mittens the Cabin Cat curled warmly in front on the tartan blanket!
+    ctx.save();
+    ctx.translate(292, 286);
+    ctx.scale(2.1, 2.1);
+    drawPixelCharacter(ctx, 'cat', 0, 0, 1, 'idle', 0, t, false);
+    ctx.restore();
+
+    // Soft cozy vignette lighting pool framing the center portrait
+    const pg = ctx.createRadialGradient(280, 185, 60, 280, 185, 320);
+    pg.addColorStop(0, 'rgba(254, 240, 138, 0.08)');
+    pg.addColorStop(0.65, 'rgba(0,0,0,0)');
+    pg.addColorStop(1, 'rgba(12, 5, 4, 0.42)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
   }
 }

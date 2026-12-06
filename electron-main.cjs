@@ -48,12 +48,19 @@ function createMainWindow(mode = 'borderless') {
     title: 'Christmas Days — Champ Studio',
     backgroundColor: '#140507',
     icon: gameIcon,
+    show: false,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'electron-preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show();
+    }
   });
 
   if (gameIcon) {

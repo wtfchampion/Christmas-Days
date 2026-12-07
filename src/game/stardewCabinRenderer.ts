@@ -208,6 +208,10 @@ export class StardewCabinRenderer {
     this.cabinShellCtx.imageSmoothingEnabled = false;
   }
 
+  public warmUp(): void {
+    this.ensureCabinShellCache();
+  }
+
   public render(ctx: CanvasRenderingContext2D, s: StardewRenderState): void {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#090D1F';
@@ -3130,7 +3134,7 @@ export class StardewCabinRenderer {
       lctx.fill();
     }
 
-    // Subtle gentle peek through ambient darkness ONLY at end-game when all other chores are complete
+    // Clear darkness gently over unfinished windows / fireplace / woodpile at end-game
     if (s.urgentChoreMode) {
       const choreSpots: Array<[number, number]> = [];
       if (s.highlightFireplace || s.highlightStockings) choreSpots.push([335, 82]);
@@ -3139,12 +3143,12 @@ export class StardewCabinRenderer {
       }
       if (s.highlightWoodpile) choreSpots.push([WOODPILE_POS.x, WOODPILE_POS.y]);
       for (const [cx, cy] of choreSpots) {
-        const cg = lctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
-        cg.addColorStop(0, 'rgba(0,0,0,0.48)');
+        const cg = lctx.createRadialGradient(cx, cy, 8, cx, cy, 46);
+        cg.addColorStop(0, 'rgba(0,0,0,0.85)');
         cg.addColorStop(1, 'rgba(0,0,0,0)');
         lctx.fillStyle = cg;
         lctx.beginPath();
-        lctx.arc(cx, cy, 34, 0, Math.PI * 2);
+        lctx.arc(cx, cy, 46, 0, Math.PI * 2);
         lctx.fill();
       }
     }
@@ -3222,14 +3226,14 @@ export class StardewCabinRenderer {
       ctx.fill();
     }
 
-    // Delicate breathing golden shimmer on remaining windows / fireplace / woodpile ONLY after all other tasks finish
+    // Clearly visible yet tasteful golden breathing glow on unfinished windows / fireplace / woodpile at end-game
     if (s.urgentChoreMode) {
-      const breathe = 0.5 + 0.5 * Math.sin(t * 2.5);
+      const breathe = 0.5 + 0.5 * Math.sin(t * 3.0);
       const drawSubtleHalo = (hx: number, hy: number, baseR: number) => {
-        const r = baseR + breathe * 5;
-        const g = ctx.createRadialGradient(hx, hy, 2, hx, hy, r);
-        g.addColorStop(0, `rgba(254, 240, 138, ${0.09 + breathe * 0.11})`);
-        g.addColorStop(0.55, `rgba(251, 191, 36, ${0.04 + breathe * 0.06})`);
+        const r = baseR + breathe * 7;
+        const g = ctx.createRadialGradient(hx, hy, 3, hx, hy, r);
+        g.addColorStop(0, `rgba(254, 240, 138, ${0.20 + breathe * 0.20})`);
+        g.addColorStop(0.55, `rgba(251, 191, 36, ${0.10 + breathe * 0.12})`);
         g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -3237,14 +3241,14 @@ export class StardewCabinRenderer {
         ctx.fill();
       };
       if (s.highlightWindows) {
-        drawSubtleHalo(227, 55, 26);
-        drawSubtleHalo(463, 55, 26);
+        drawSubtleHalo(227, 55, 32);
+        drawSubtleHalo(463, 55, 32);
       }
       if (s.highlightFireplace || s.highlightStockings) {
-        drawSubtleHalo(335, 82, 28);
+        drawSubtleHalo(335, 80, 34);
       }
       if (s.highlightWoodpile) {
-        drawSubtleHalo(WOODPILE_POS.x, WOODPILE_POS.y - 2, 20);
+        drawSubtleHalo(WOODPILE_POS.x, WOODPILE_POS.y - 2, 26);
       }
     }
 
@@ -3287,13 +3291,16 @@ export class StardewCabinRenderer {
           ctx.arc(item.x, item.y - 20, 48, 0, Math.PI * 2);
           ctx.fill();
         } else if (item.type === 'table' || item.type === 'piano' || item.type === 'dinner_roast') {
-          const cy = item.type === 'piano' ? item.y - 28 : item.y - 20;
-          const cg = ctx.createRadialGradient(item.x, cy, 2, item.x, cy, 26);
-          cg.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
+          const cy = item.type === 'piano' ? item.y - 22 : item.y - 20;
+          const isPianoBeacon = item.type === 'piano' && Boolean(s.pianoPlayBeacon);
+          const rad = isPianoBeacon ? 48 + Math.sin(t * 5) * 8 : 26;
+          const cg = ctx.createRadialGradient(item.x, cy, 3, item.x, cy, rad);
+          cg.addColorStop(0, isPianoBeacon ? 'rgba(254, 240, 138, 0.42)' : 'rgba(253, 224, 71, 0.14)');
+          cg.addColorStop(0.55, isPianoBeacon ? 'rgba(250, 204, 21, 0.18)' : 'rgba(253, 224, 71, 0.05)');
           cg.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = cg;
           ctx.beginPath();
-          ctx.arc(item.x, cy, 26, 0, Math.PI * 2);
+          ctx.arc(item.x, cy, rad, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -3551,42 +3558,64 @@ export class StardewCabinRenderer {
     t: number,
     s: StardewRenderState
   ): void {
-    // Only show a gentle, subtle golden glimmer on unfinished windows/fireplace/woodpile at the very end
+    // Gentle yet unmistakable golden rim shimmer & twinkling 4-point star sparkles at end-game
     if (!s.urgentChoreMode) return;
 
-    const drawSubtleSparkles = (spots: Array<[number, number, number]>) => {
+    const breathe = 0.5 + 0.5 * Math.sin(t * 3.4);
+
+    const drawSubtleRim = (rx: number, ry: number, rw: number, rh: number) => {
+      ctx.save();
+      ctx.strokeStyle = `rgba(254, 240, 138, ${0.26 + breathe * 0.44})`;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    };
+
+    const drawStarGlints = (spots: Array<[number, number, number]>) => {
       for (const [sx, sy, phase] of spots) {
-        const wave = 0.5 + 0.5 * Math.sin(t * 2.8 + phase);
-        if (wave < 0.25) continue;
+        const wave = 0.5 + 0.5 * Math.sin(t * 3.6 + phase);
+        if (wave < 0.15) continue;
+        const px = Math.round(sx);
+        const py = Math.round(sy);
         ctx.save();
-        ctx.globalAlpha = (wave - 0.25) * 0.85;
+        ctx.globalAlpha = 0.3 + wave * 0.7;
         ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(Math.round(sx), Math.round(sy), 1.5, 1.5);
+        ctx.fillRect(px - 2, py, 5, 1);
+        ctx.fillRect(px, py - 2, 1, 5);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(px, py, 1.5, 1.5);
         ctx.restore();
       }
     };
 
     if (s.highlightWindows) {
-      drawSubtleSparkles([
-        [211, 40, 0.2],
-        [241, 66, 1.7],
-        [447, 40, 0.9],
-        [477, 66, 2.4],
+      drawSubtleRim(203, 33, 48, 44);
+      drawSubtleRim(439, 33, 48, 44);
+      drawStarGlints([
+        [227, 55, 0.2],
+        [211, 41, 1.6],
+        [242, 67, 2.9],
+        [463, 55, 0.9],
+        [447, 41, 2.1],
+        [478, 67, 3.4],
       ]);
     }
 
     if (s.highlightWoodpile) {
-      drawSubtleSparkles([
-        [WOODPILE_POS.x - 7, WOODPILE_POS.y - 6, 0.5],
-        [WOODPILE_POS.x + 6, WOODPILE_POS.y - 2, 2.1],
+      drawSubtleRim(WOODPILE_POS.x - 13, WOODPILE_POS.y - 10, 26, 17);
+      drawStarGlints([
+        [WOODPILE_POS.x, WOODPILE_POS.y - 6, 0.5],
+        [WOODPILE_POS.x - 7, WOODPILE_POS.y, 2.0],
+        [WOODPILE_POS.x + 7, WOODPILE_POS.y - 2, 3.3],
       ]);
     }
 
     if (s.highlightFireplace || s.highlightStockings) {
-      drawSubtleSparkles([
-        [321, 68, 0.4],
-        [349, 68, 1.9],
-        [335, 86, 3.0],
+      drawSubtleRim(309, 60, 52, 41);
+      drawStarGlints([
+        [335, 76, 0.4],
+        [318, 68, 1.8],
+        [351, 68, 2.9],
       ]);
     }
   }

@@ -221,6 +221,7 @@ export class ChristmasGameEngine {
 
   // Finale, Celebration Piano & Postcard Camera state
   private giftsOpened = false;
+  private postGiftsTimer = 0;
   private finaleStageTimer = 0;
   private guestSpawnIndex = 0;
   private guestSpawnTimer = 0;
@@ -269,7 +270,11 @@ export class ChristmasGameEngine {
     | { kind: 'piano_sit' }
     | null = null;
 
-  constructor(canvas: HTMLCanvasElement, onHudUpdate: (hud: HudSnapshot) => void) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    onHudUpdate: (hud: HudSnapshot) => void,
+    options?: { startAtTitle?: boolean }
+  ) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D context unavailable');
@@ -277,9 +282,19 @@ export class ChristmasGameEngine {
     this.renderer = new StardewCabinRenderer();
     this.onHudUpdate = onHudUpdate;
 
+    if (options?.startAtTitle) {
+      this.state = 'TITLE_MENU';
+      this.splashTimer = 0;
+    }
+
     this.setupTitleScene();
     this.attachListeners();
     this.emitHud();
+  }
+
+  public warmUp(): void {
+    this.renderer.warmUp();
+    this.draw();
   }
 
   private createInitialSnowman(decorated: boolean): CustomSnowmanState {
@@ -530,6 +545,7 @@ export class ChristmasGameEngine {
     this.snowmanModalOpen = false;
 
     this.giftsOpened = false;
+    this.postGiftsTimer = 0;
     this.finaleStageTimer = 0;
     this.autoPartyTimer = 0;
     this.guestSpawnIndex = 0;
@@ -658,12 +674,54 @@ export class ChristmasGameEngine {
     this.emitHud();
   }
 
+  private ensurePianoPlacedForFinale(): void {
+    const existingPlaced = this.furniture.find((f) => f.type === 'piano' && f.placed);
+    if (existingPlaced) return;
+
+    let piano = this.furniture.find((f) => f.type === 'piano');
+    if (!piano) {
+      piano = {
+        uid: `finale_piano_${Date.now()}`,
+        type: 'piano',
+        label: 'Upright Piano',
+        x: 204,
+        y: 244,
+        rotation: 0,
+        placed: false,
+      };
+      this.furniture.push(piano);
+    }
+
+    const spots: Array<{ x: number; y: number }> = [
+      { x: 204, y: 244 },
+      { x: 204, y: 126 },
+      { x: 486, y: 246 },
+      { x: 486, y: 126 },
+      { x: 266, y: 264 },
+      { x: 416, y: 264 },
+    ];
+    for (const spot of spots) {
+      if (this.isPlacementValid('piano', spot.x, spot.y, 0)) {
+        piano.x = spot.x;
+        piano.y = spot.y;
+        piano.rotation = 0;
+        piano.placed = true;
+        return;
+      }
+    }
+    piano.x = 204;
+    piano.y = 250;
+    piano.rotation = 0;
+    piano.placed = true;
+  }
+
   public triggerPartyFinale(): void {
     if (this.state !== 'PLAYING') return;
     if (!this.isReadyForParty()) {
       this.addToast(this.player.x, this.player.y - 28, 'Finish Checklist First!', '#FCA5A5');
       return;
     }
+    this.ensurePianoPlacedForFinale();
     this.state = 'FINALE';
     this.fusePuzzleOpen = false;
     this.draggingItem = null;
@@ -673,6 +731,7 @@ export class ChristmasGameEngine {
     this.guestSpawnTimer = 0.2;
     this.finaleStageTimer = 0;
     this.giftsOpened = false;
+    this.postGiftsTimer = 0;
 
     // Position player happily near the tree!
     const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
@@ -890,9 +949,22 @@ export class ChristmasGameEngine {
     this.emitHud();
   }
 
+  public walkToPiano(): void {
+    if (this.state !== 'CELEBRATION') return;
+    const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
+    if (!piano) return;
+    if (Math.hypot(this.player.x - piano.x, this.player.y - piano.y) < 34) {
+      this.sitAtPianoAndOpen();
+    } else {
+      this.pendingAction = { kind: 'piano_sit' };
+      this.player.clickTarget = { x: piano.x, y: Math.min(HOUSE_BOUNDS.maxY, piano.y + 4) };
+    }
+  }
+
   public sitAtPianoAndOpen(): void {
     const piano = this.furniture.find((f) => f.type === 'piano' && f.placed);
     if (!piano) return;
+    audioEngine.unlock();
     this.player.x = piano.x;
     this.player.y = Math.min(HOUSE_BOUNDS.maxY, piano.y + 4);
     this.player.vx = 0;
@@ -901,10 +973,9 @@ export class ChristmasGameEngine {
     this.player.facing = 1;
     this.heldKeys.clear();
     this.sittingOnPiano = true;
-    this.draw();
     this.pianoModalOpen = true;
     audioEngine.setMusicDucked(true);
-    audioEngine.playBell();
+    this.draw();
     this.emitHud();
   }
 
@@ -943,11 +1014,17 @@ export class ChristmasGameEngine {
       zeroMistakes ? `Flawless Piano Carol! +${bonusScore}` : `Wonderful Carol! +${bonusScore}`,
       '#FEF08A'
     );
-    this.draw();
-    this.emitHud();
+    // Automatically move straight into final family Postcard photo mode!
+    this.enterPostcardMode();
   }
 
   public enterPostcardMode(): void {
+    const hasPiano = this.furniture.some((f) => f.type === 'piano' && f.placed);
+    if (hasPiano && !this.pianoCompleted) {
+      this.addToast(this.player.x, this.player.y - 28, 'Play the Marked Piano First!', '#FEF08A');
+      this.walkToPiano();
+      return;
+    }
     this.pianoModalOpen = false;
     this.sittingOnPiano = false;
     audioEngine.setMusicDucked(false);
@@ -1046,6 +1123,11 @@ export class ChristmasGameEngine {
   public toggleMusic(): void {
     audioEngine.unlock();
     audioEngine.setMusicEnabled(!audioEngine.isMusicEnabled());
+    this.emitHud();
+  }
+
+  public autoRestartMusicAfterLoad(): void {
+    audioEngine.cycleMusicRestart(() => this.emitHud());
     this.emitHud();
   }
 
@@ -1618,6 +1700,7 @@ export class ChristmasGameEngine {
     }
 
     if (this.state === 'CELEBRATION') {
+      if (this.pianoModalOpen) return;
       this.updatePlayer(dt);
       this.updateGuests(dt);
       this.updateRoadPassersby(dt);
@@ -2076,38 +2159,47 @@ export class ChristmasGameEngine {
 
     this.updateGuests(dt);
 
-    // 3. Once all guests have entered the cabin, open presents & celebrate!
+    // 3. Once ALL guests & street neighbors have arrived and gathered around the tree, open presents!
     this.finaleStageTimer += dt;
     const allHumansInside = this.guests
       .filter((g) => g.id !== 'trouble_cat')
-      .every((g) => g.arrived && g.x > DOOR_X + 12);
-    if (allHumansInside && this.finaleStageTimer > 7.4 && !this.giftsOpened) {
+      .every(
+        (g) =>
+          g.arrived &&
+          g.x > DOOR_X + 20 &&
+          (Math.hypot(g.x - g.targetX, g.y - g.targetY) < 34 || this.finaleStageTimer > 12.5)
+      );
+    if (allHumansInside && this.finaleStageTimer > 4.2 && !this.giftsOpened) {
       this.giftsOpened = true;
+      this.postGiftsTimer = 0;
       audioEngine.playDayComplete();
       const tree = this.furniture.find((f) => f.type === 'tree' && f.placed);
       const tx = tree ? tree.x : 440;
       const ty = tree ? tree.y : 176;
       this.spawnConfetti(tx, ty - 20, 46);
-      this.addToast(tx, ty - 38, 'Presents Opened! Merry Christmas!', '#FEF08A');
+      this.addToast(tx, ty - 38, 'All Family Here & Presents Opened!', '#FEF08A');
       this.emitHud();
     }
 
-    if (this.giftsOpened && this.finaleStageTimer > 9.2) {
-      this.state = 'CELEBRATION';
-      this.targetCamZoom = 0.94;
-      this.targetCamX = WORLD_W / 2 - 4;
-      this.targetCamY = WORLD_H / 2;
-      const hasPiano = this.furniture.some((f) => f.type === 'piano' && f.placed);
-      audioEngine.playBell();
-      this.addToast(
-        WORLD_W / 2,
-        74,
-        hasPiano
-          ? 'Everyone Gathered! Sit at the Piano to Play or Snap Postcard!'
-          : 'Everyone Gathered! Snap Your Christmas Postcard!',
-        '#FEF08A'
-      );
-      this.emitHud();
+    if (this.giftsOpened) {
+      this.postGiftsTimer += dt;
+      if (this.postGiftsTimer >= 2.2) {
+        this.state = 'CELEBRATION';
+        this.targetCamZoom = 0.94;
+        this.targetCamX = WORLD_W / 2 - 4;
+        this.targetCamY = WORLD_H / 2;
+        const hasPiano = this.furniture.some((f) => f.type === 'piano' && f.placed);
+        audioEngine.playBell();
+        this.addToast(
+          WORLD_W / 2,
+          74,
+          hasPiano
+            ? 'Everyone Arrived! Go to the Marked Piano & Play!'
+            : 'Everyone Arrived! Snap Your Christmas Postcard!',
+          '#FEF08A'
+        );
+        this.emitHud();
+      }
     }
   }
 
@@ -2861,7 +2953,13 @@ export class ChristmasGameEngine {
 
   private isReadyForParty(): boolean {
     const c = this.getChecklist();
+    const allVisibleCratesOpened = this.crates.every(
+      (cr) => (cr.isSecret && !cr.discovered) || cr.status === 'opened'
+    );
+    const allFurniturePlaced = this.furniture.every((f) => f.placed);
     return (
+      allVisibleCratesOpened &&
+      allFurniturePlaced &&
       c.treePlaced &&
       c.fireplaceLit &&
       c.stockingsHung &&
@@ -3008,10 +3106,12 @@ export class ChristmasGameEngine {
   private draw(): void {
     const checklist = this.getChecklist();
     const cratesLeft = this.crates.filter(
-      (cr) => cr.status === 'outside' && (!cr.isSecret || cr.discovered)
+      (cr) => cr.status !== 'opened' && (!cr.isSecret || cr.discovered)
     ).length;
+    const allFurniturePlaced = this.furniture.every((f) => f.placed);
     const corePrepDone =
       cratesLeft === 0 &&
+      allFurniturePlaced &&
       checklist.treePlaced &&
       checklist.giftsUnderTree &&
       checklist.tableAndChairsPlaced;

@@ -594,7 +594,9 @@ class ChristmasAudioEngine {
 
   private musicTimer: number | null = null;
   private reloadTimer: number | null = null;
+  private cycleTimer: number | null = null;
   private stepIndex = 0;
+  private hasPlayedStepSinceStart = false;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -631,6 +633,14 @@ class ChristmasAudioEngine {
       this.sfxMasterGain = this.ctx.createGain();
       this.musicMasterGain.connect(this.ctx.destination);
       this.sfxMasterGain.connect(this.ctx.destination);
+      this.ctx.addEventListener('statechange', () => {
+        if (this.ctx?.state === 'running') {
+          this.syncGainNodes();
+          if (!this.muted && this.musicEnabled && !this.hasPlayedStepSinceStart) {
+            this.startMusic(true);
+          }
+        }
+      });
       this.syncGainNodes();
     }
     if (this.ctx.state === 'suspended') {
@@ -663,12 +673,44 @@ class ChristmasAudioEngine {
       void ctx
         .resume()
         .then(() => {
-          if (!this.muted && this.musicEnabled && this.musicTimer === null) {
+          this.syncGainNodes();
+          if (!this.muted && this.musicEnabled && (this.musicTimer === null || !this.hasPlayedStepSinceStart)) {
             this.startMusic(true);
           }
         })
         .catch(() => {});
+    } else {
+      this.syncGainNodes();
+      if (!this.muted && this.musicEnabled && (this.musicTimer === null || !this.hasPlayedStepSinceStart)) {
+        this.startMusic(true);
+      }
     }
+  }
+
+  public cycleMusicRestart(onDone?: () => void): void {
+    if (this.muted || !this.musicEnabled) return;
+    if (this.cycleTimer !== null) {
+      window.clearTimeout(this.cycleTimer);
+      this.cycleTimer = null;
+    }
+    // Automatically toggle music off -> on cleanly right after boot/load
+    this.musicEnabled = false;
+    this.syncGainNodes();
+    this.stopMusic();
+
+    this.cycleTimer = window.setTimeout(() => {
+      this.cycleTimer = null;
+      if (this.muted) {
+        onDone?.();
+        return;
+      }
+      this.musicEnabled = true;
+      this.hasPlayedStepSinceStart = false;
+      this.unlock();
+      this.syncGainNodes();
+      this.startMusic(true);
+      onDone?.();
+    }, 60);
   }
 
   public isMuted(): boolean {
@@ -902,8 +944,7 @@ class ChristmasAudioEngine {
 
   public playPianoMistake(): void {
     if (this.muted) return;
-    this.playTone(138.59, 0.18, 'sawtooth', 0.04, 0, 116.54, 'sfx');
-    this.playTone(146.83, 0.16, 'square', 0.028, 0.02, 123.47, 'sfx');
+    this.playTone(138.59, 0.09, 'triangle', 0.045, 0, 108, 'sfx');
   }
 
   private getCurrentTrack(): { label: string; steps: SequencerStep[]; stepMs: number } {
@@ -929,6 +970,8 @@ class ChristmasAudioEngine {
 
     this.stepIndex = 0;
     this.loopsOnCurrentTrack = 0;
+    this.hasPlayedStepSinceStart = false;
+    this.syncGainNodes();
 
     const scheduleNext = () => {
       if (this.muted || !this.musicEnabled) {
@@ -946,6 +989,7 @@ class ChristmasAudioEngine {
       const step = track.steps[idx];
 
       if (activeCtx && activeCtx.state === 'running') {
+        this.hasPlayedStepSinceStart = true;
         const stepSec = track.stepMs / 1000;
         if (step.lead > 0) {
           const noteDur = Math.max(0.18, Math.min(1.6, step.leadSteps * stepSec * 0.94));
@@ -990,10 +1034,10 @@ class ChristmasAudioEngine {
           if (c && c.state === 'suspended') {
             void c.resume().then(() => {
               this.stopMusic();
-              this.startMusic(false);
+              this.startMusic(true);
             }).catch(() => {});
-          } else if (this.musicTimer === null) {
-            this.startMusic(false);
+          } else if (this.musicTimer === null || !this.hasPlayedStepSinceStart) {
+            this.startMusic(true);
           }
         }
       }, 260);

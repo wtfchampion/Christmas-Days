@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Music, RotateCcw, Sparkles, X } from 'lucide-react';
 import { audioEngine } from '../game/audio';
 
@@ -63,7 +63,7 @@ const SONGS: Record<SongId, SongConfig> = {
       { key: 'S', noteName: 'E5', freq: 659.25, bass: 0, beats: 1, lyric: 'pen' },
       { key: 'W', noteName: 'D5', freq: 587.33, bass: 196.0, beats: 2, lyric: 'sleigh,' },
       { key: 'D', noteName: 'G5', freq: 783.99, bass: 196.0, beats: 2, lyric: 'hey!' },
-      // Bar 9-12: Repeat Chorus "Jin-gle bells, jin-gle bells, jin-gle all the way!"
+      // Bar 9-12: Repeat Chorus
       { key: 'S', noteName: 'E5', freq: 659.25, bass: 130.81, beats: 1, lyric: 'Jin-' },
       { key: 'S', noteName: 'E5', freq: 659.25, bass: 0, beats: 1, lyric: 'gle' },
       { key: 'S', noteName: 'E5', freq: 659.25, bass: 196.0, beats: 2, lyric: 'bells,' },
@@ -97,7 +97,6 @@ const SONGS: Record<SongId, SongConfig> = {
     title: 'Silent Night (3/4 Waltz)',
     bpm: 88,
     notes: [
-      // "Si-lent night, ho-ly night,"
       { key: 'A', noteName: 'G4', freq: 392.0, bass: 130.81, beats: 1.5, lyric: 'Si-' },
       { key: 'W', noteName: 'A4', freq: 440.0, bass: 0, beats: 0.5, lyric: 'lent' },
       { key: 'A', noteName: 'G4', freq: 392.0, bass: 196.0, beats: 1, lyric: 'night,' },
@@ -106,14 +105,12 @@ const SONGS: Record<SongId, SongConfig> = {
       { key: 'W', noteName: 'A4', freq: 440.0, bass: 0, beats: 0.5, lyric: 'ly' },
       { key: 'A', noteName: 'G4', freq: 392.0, bass: 196.0, beats: 1, lyric: 'night,' },
       { key: 'S', noteName: 'E4', freq: 329.63, bass: 130.81, beats: 3, lyric: 'night...' },
-      // "All is calm, all is bright,"
       { key: 'D', noteName: 'D5', freq: 587.33, bass: 196.0, beats: 2, lyric: 'All' },
       { key: 'D', noteName: 'D5', freq: 587.33, bass: 0, beats: 1, lyric: 'is' },
       { key: 'W', noteName: 'B4', freq: 493.88, bass: 196.0, beats: 3, lyric: 'calm,' },
       { key: 'D', noteName: 'C5', freq: 523.25, bass: 130.81, beats: 2, lyric: 'all' },
       { key: 'D', noteName: 'C5', freq: 523.25, bass: 0, beats: 1, lyric: 'is' },
       { key: 'A', noteName: 'G4', freq: 392.0, bass: 130.81, beats: 3, lyric: 'bright!' },
-      // "Round yon vir-gin, mo-ther and child,"
       { key: 'W', noteName: 'A4', freq: 440.0, bass: 174.61, beats: 2, lyric: 'Round' },
       { key: 'W', noteName: 'A4', freq: 440.0, bass: 0, beats: 1, lyric: 'yon' },
       { key: 'D', noteName: 'C5', freq: 523.25, bass: 174.61, beats: 1.5, lyric: 'vir-' },
@@ -123,7 +120,6 @@ const SONGS: Record<SongId, SongConfig> = {
       { key: 'W', noteName: 'A4', freq: 440.0, bass: 0, beats: 0.5, lyric: 'and' },
       { key: 'A', noteName: 'G4', freq: 392.0, bass: 196.0, beats: 1, lyric: 'child,' },
       { key: 'S', noteName: 'E4', freq: 329.63, bass: 130.81, beats: 3, lyric: 'child...' },
-      // "Sleep in hea-ven-ly peace, sleep in hea-ven-ly peace."
       { key: 'D', noteName: 'D5', freq: 587.33, bass: 196.0, beats: 2, lyric: 'Sleep' },
       { key: 'D', noteName: 'D5', freq: 587.33, bass: 0, beats: 1, lyric: 'in' },
       { key: 'D', noteName: 'F5', freq: 698.46, bass: 196.0, beats: 1.5, lyric: 'hea-' },
@@ -150,10 +146,10 @@ const KEY_STYLES: Record<PianoKey, { accent: string; bg: string; border: string 
 
 const PX_PER_BEAT = 76;
 const HIT_LINE_X = 96;
-const LEAD_IN_BEATS = 2.4;
-const HIT_WINDOW_BEATS = 0.62;
-const PERFECT_WINDOW_BEATS = 0.24;
-const MISS_AFTER_BEATS = 0.68;
+const LEAD_IN_BEATS = 0.95;
+const HIT_WINDOW_BEATS = 0.68;
+const PERFECT_WINDOW_BEATS = 0.25;
+const MISS_AFTER_BEATS = 0.58;
 
 function buildTimeline(notes: RawNoteSpec[]): ScheduledNote[] {
   let cursorBeat = LEAD_IN_BEATS;
@@ -164,14 +160,63 @@ function buildTimeline(notes: RawNoteSpec[]): ScheduledNote[] {
   });
 }
 
+// Isolated pure tile list so wrong-key presses, combo flashes & hit-zone glows cause zero tile repaints
+const NoteTrackTiles = memo<{
+  timeline: ScheduledNote[];
+  noteIndex: number;
+  missedSet: ReadonlySet<number>;
+}>(({ timeline, noteIndex, missedSet }) => {
+  return (
+    <>
+      {timeline.map((n) => {
+        const passed = n.idx < noteIndex;
+        const missed = missedSet.has(n.idx);
+        const isNext = n.idx === noteIndex;
+        const st = KEY_STYLES[n.key];
+        const sustainW = Math.max(36, Math.round(n.beats * PX_PER_BEAT - 8));
+        return (
+          <div
+            key={n.idx}
+            className="absolute top-2.5 bottom-2.5 flex items-center"
+            style={{ left: n.beatAt * PX_PER_BEAT - 18 }}
+          >
+            <div
+              className="h-3 rounded-r-full opacity-45"
+              style={{
+                width: sustainW,
+                backgroundColor: passed ? (missed ? '#991B1B' : '#16A34A') : st.border,
+                marginLeft: 18,
+              }}
+            />
+            <div
+              className={`absolute left-0 flex h-12 w-9 flex-col items-center justify-center rounded-lg border-2 font-extrabold ${
+                passed ? 'opacity-25' : ''
+              }`}
+              style={{
+                backgroundColor: passed ? (missed ? '#450A0A' : '#14532D') : st.bg,
+                borderColor: isNext ? '#FEF08A' : st.border,
+                color: st.accent,
+              }}
+            >
+              <span className="text-base leading-none">{n.key}</span>
+              <span className="mt-0.5 text-[9px] font-medium opacity-90">{n.noteName}</span>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+});
+
 interface PianoModalProps {
   onComplete: (bonusScore: number, zeroMistakes: boolean) => void;
   onClose: () => void;
 }
 
-export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) => {
+const PianoModalInner: React.FC<PianoModalProps> = ({ onComplete, onClose }) => {
   const [songId, setSongId] = useState<SongId>('jingle_bells');
   const [noteIndex, setNoteIndex] = useState(0);
+  const [missedVersion, setMissedVersion] = useState(0);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -179,7 +224,7 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
   const [zoneTone, setZoneTone] = useState<'wait' | 'hit' | 'perfect'>('wait');
   const [activeKeyFlash, setActiveKeyFlash] = useState<{ key: PianoKey; ok: boolean } | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; tone: 'gold' | 'green' | 'red' | 'amber' }>({
-    text: 'Follow the scrolling notes & tap W / A / S / D right on the gold Beat Line!',
+    text: 'Tap W / A / S / D as each note reaches the gold Beat Line!',
     tone: 'amber',
   });
 
@@ -187,7 +232,7 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
   const msPerBeat = 60000 / song.bpm;
   const timeline = useMemo(() => buildTimeline(song.notes), [song]);
 
-  // Direct DOM refs for 60fps scrolling with ZERO React re-renders per frame!
+  // Direct DOM refs for locked 60fps scrolling with zero rewind stutters
   const stripRef = useRef<HTMLDivElement | null>(null);
   const songStartMsRef = useRef<number>(performance.now());
   const noteIndexRef = useRef(0);
@@ -196,16 +241,59 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
   const comboRef = useRef(0);
   const finishedRef = useRef(false);
   const zoneToneRef = useRef<'wait' | 'hit' | 'perfect'>('wait');
+  const missedSetRef = useRef<Set<number>>(new Set());
+  const flashTimerRef = useRef<number | null>(null);
+  const autoCompleteTimerRef = useRef<number | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
-  noteIndexRef.current = noteIndex;
-  scoreRef.current = score;
-  mistakesRef.current = mistakes;
-  comboRef.current = combo;
-  finishedRef.current = finished;
+  const clearTimers = useCallback(() => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    if (autoCompleteTimerRef.current !== null) {
+      window.clearTimeout(autoCompleteTimerRef.current);
+      autoCompleteTimerRef.current = null;
+    }
+  }, []);
+
+  const flashKey = useCallback((key: PianoKey, ok: boolean) => {
+    setActiveKeyFlash({ key, ok });
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      setActiveKeyFlash(null);
+    }, 120);
+  }, []);
+
+  const finishSong = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setFinished(true);
+    setNoteIndex(timeline.length);
+
+    window.setTimeout(() => audioEngine.playPianoNote(523.25, true, 130.81), 120);
+    window.setTimeout(() => audioEngine.playPianoNote(659.25, true, 0), 230);
+    window.setTimeout(() => audioEngine.playPianoNote(783.99, true, 130.81), 340);
+
+    const zeroMistakes = mistakesRef.current === 0;
+    const totalBonus = scoreRef.current + (zeroMistakes ? 250 : 0);
+    autoCompleteTimerRef.current = window.setTimeout(() => {
+      autoCompleteTimerRef.current = null;
+      onCompleteRef.current(totalBonus, zeroMistakes);
+    }, 1150);
+  }, [timeline.length]);
 
   const startSong = useCallback(
     (nextSongId: SongId = songId) => {
+      clearTimers();
+      audioEngine.unlock();
       const nextCfg = SONGS[nextSongId];
+      missedSetRef.current = new Set();
+      setMissedVersion((v) => v + 1);
       setSongId(nextSongId);
       setNoteIndex(0);
       setScore(0);
@@ -221,31 +309,55 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
       finishedRef.current = false;
       setActiveKeyFlash(null);
       setFeedback({
-        text: `Playing ${nextCfg.title} — tap W / A / S / D right on the gold Beat Line!`,
+        text: `${nextCfg.title} — tap W / A / S / D on the gold Beat Line!`,
         tone: 'amber',
       });
       songStartMsRef.current = performance.now();
+      if (stripRef.current) {
+        stripRef.current.style.transform = `translate3d(${HIT_LINE_X}px, 0, 0)`;
+      }
     },
-    [songId]
+    [clearTimers, songId]
   );
 
-  const registerMistake = useCallback(
-    (pressed: PianoKey | null, reason: string, rewindBeat?: number) => {
+  const registerWrongPress = useCallback(
+    (pressed: PianoKey, reason: string) => {
       audioEngine.playPianoMistake();
       const nextMistakes = mistakesRef.current + 1;
       mistakesRef.current = nextMistakes;
       setMistakes(nextMistakes);
       comboRef.current = 0;
       setCombo(0);
-      if (pressed) {
-        setActiveKeyFlash({ key: pressed, ok: false });
-      }
+      flashKey(pressed, false);
       setFeedback({ text: reason, tone: 'red' });
-      if (rewindBeat !== undefined) {
-        songStartMsRef.current = performance.now() - Math.max(0, rewindBeat - 1.1) * msPerBeat;
+    },
+    [flashKey]
+  );
+
+  const advancePastMissedNote = useCallback(
+    (target: ScheduledNote) => {
+      audioEngine.playPianoMistake();
+      missedSetRef.current.add(target.idx);
+      setMissedVersion((v) => v + 1);
+      const nextMistakes = mistakesRef.current + 1;
+      mistakesRef.current = nextMistakes;
+      setMistakes(nextMistakes);
+      comboRef.current = 0;
+      setCombo(0);
+      setFeedback({
+        text: `Missed "${target.lyric}" (${target.key}) — keep going!`,
+        tone: 'red',
+      });
+
+      const nextIdx = target.idx + 1;
+      if (nextIdx >= timeline.length) {
+        finishSong();
+      } else {
+        noteIndexRef.current = nextIdx;
+        setNoteIndex(nextIdx);
       }
     },
-    [msPerBeat]
+    [finishSong, timeline.length]
   );
 
   const handleKeyAttempt = useCallback(
@@ -256,21 +368,21 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
       if (!target) return;
 
       const currentBeat = (performance.now() - songStartMsRef.current) / msPerBeat;
-      const beatDiff = target.beatAt - currentBeat; // positive = note still approaching; negative = slightly past
+      const beatDiff = target.beatAt - currentBeat;
 
       if (pressed !== target.key) {
-        registerMistake(pressed, `Wrong key (${pressed})! Tap ${target.key} (${target.noteName}).`);
+        registerWrongPress(pressed, `Wrong key (${pressed})! Tap ${target.key} (${target.noteName}).`);
         return;
       }
 
       if (beatDiff > HIT_WINDOW_BEATS) {
-        registerMistake(pressed, `Slightly early! Let "${target.lyric}" reach the gold Beat Line.`);
+        registerWrongPress(pressed, `Slightly early! Wait for "${target.lyric}" on the Beat Line.`);
         return;
       }
 
       const isPerfect = Math.abs(beatDiff) <= PERFECT_WINDOW_BEATS;
       audioEngine.playPianoNote(target.freq, isPerfect, target.bass);
-      setActiveKeyFlash({ key: pressed, ok: true });
+      flashKey(pressed, true);
 
       const nextCombo = comboRef.current + 1;
       comboRef.current = nextCombo;
@@ -288,28 +400,28 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
         tone: isPerfect ? 'gold' : 'green',
       });
 
-      // Gently anchor timeline subtly on hit so tempo stays locked to human feel without jumps
-      if (Math.abs(beatDiff) > 0.25) {
-        songStartMsRef.current += (target.beatAt - currentBeat) * msPerBeat * 0.35;
-      }
-
       const nextIdx = idx + 1;
       if (nextIdx >= timeline.length) {
-        finishedRef.current = true;
-        setFinished(true);
-        setNoteIndex(timeline.length);
-        setTimeout(() => audioEngine.playPianoNote(523.25, true, 130.81), 160);
-        setTimeout(() => audioEngine.playPianoNote(659.25, true, 0), 280);
-        setTimeout(() => audioEngine.playPianoNote(783.99, true, 130.81), 400);
+        finishSong();
       } else {
         noteIndexRef.current = nextIdx;
         setNoteIndex(nextIdx);
       }
     },
-    [msPerBeat, registerMistake, timeline]
+    [finishSong, flashKey, msPerBeat, registerWrongPress, timeline]
   );
 
-  // Zero-lag GPU-accelerated scroll loop (zero setState inside tick unless crossing hit-zone threshold!)
+  // Position track immediately before first paint so there is zero frame-1 jump
+  useLayoutEffect(() => {
+    audioEngine.unlock();
+    songStartMsRef.current = performance.now();
+    if (stripRef.current) {
+      stripRef.current.style.transform = `translate3d(${HIT_LINE_X}px, 0, 0)`;
+    }
+    return clearTimers;
+  }, [clearTimers]);
+
+  // Continuous 60fps forward scroll loop (never rewinds or teleports backwards!)
   useEffect(() => {
     let raf = 0;
     const tick = (now: number) => {
@@ -324,11 +436,7 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
         if (target) {
           const diff = target.beatAt - currentBeat;
           if (diff < -MISS_AFTER_BEATS) {
-            registerMistake(
-              null,
-              `Missed "${target.lyric}" (${target.key}) — keep the rhythm going!`,
-              target.beatAt
-            );
+            advancePastMissedNote(target);
           } else {
             const nextTone: 'wait' | 'hit' | 'perfect' =
               Math.abs(diff) <= PERFECT_WINDOW_BEATS
@@ -345,25 +453,22 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
       }
       raf = requestAnimationFrame(tick);
     };
-    songStartMsRef.current = performance.now();
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [msPerBeat, registerMistake, timeline]);
+  }, [advancePastMissedNote, msPerBeat, timeline]);
 
-  // Brief tactile key flash cleanup
-  useEffect(() => {
-    if (!activeKeyFlash) return;
-    const id = window.setTimeout(() => setActiveKeyFlash(null), 150);
-    return () => window.clearTimeout(id);
-  }, [activeKeyFlash]);
+  // Stable WASD + Escape keyboard capture
+  const handleKeyAttemptRef = useRef(handleKeyAttempt);
+  handleKeyAttemptRef.current = handleKeyAttempt;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  // Fast WASD + Escape keyboard capture
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       const map: Record<string, PianoKey | undefined> = {
@@ -376,18 +481,19 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
       if (mapped) {
         e.preventDefault();
         e.stopPropagation();
-        handleKeyAttempt(mapped);
+        handleKeyAttemptRef.current(mapped);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [handleKeyAttempt, onClose]);
+  }, []);
 
   const currentNote = timeline[noteIndex] ?? timeline[timeline.length - 1];
   const inPerfect = zoneTone === 'perfect';
   const inHit = zoneTone === 'hit' || zoneTone === 'perfect';
   const trackWidthPx =
     (timeline[timeline.length - 1]?.beatAt ?? 20) * PX_PER_BEAT + 420;
+  const missedSnapshot = useMemo(() => new Set(missedSetRef.current), [missedVersion]);
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090F1E]/90 p-3 sm:p-4">
@@ -403,7 +509,7 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
                 Upright Cabin Piano — {song.title}
               </h2>
               <p className="text-xs text-[#E7C9A9]">
-                Notes scroll in real song rhythm — hit <span className="font-bold text-[#FACC15]">W / A / S / D</span> on the gold line!
+                Hit <span className="font-bold text-[#FACC15]">W / A / S / D</span> as notes cross the gold Beat Line!
               </p>
             </div>
           </div>
@@ -491,9 +597,8 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
 
                 {/* Scrolling Note Highway */}
                 <div className="relative h-20 w-full overflow-hidden rounded-lg border border-[#4E2D1E] bg-[#0F0705]">
-                  {/* Target Hit Zone Band */}
                   <div
-                    className={`absolute inset-y-0 border-x transition-colors duration-75 ${
+                    className={`absolute inset-y-0 border-x ${
                       inPerfect
                         ? 'bg-[#FACC15]/25 border-[#FACC15]'
                         : inHit
@@ -505,57 +610,21 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
                       width: 48,
                     }}
                   />
-                  {/* Center Gold Strike Line */}
                   <div
-                    className="absolute inset-y-0 w-1 bg-[#FEF08A] shadow-[0_0_10px_rgba(250,204,21,0.8)] z-10"
+                    className="absolute inset-y-0 w-1 bg-[#FEF08A] z-10"
                     style={{ left: HIT_LINE_X - 1 }}
                   />
 
-                  {/* Moving Note Strip (GPU translate3d) */}
                   <div
                     ref={stripRef}
                     className="absolute inset-y-0 left-0 will-change-transform"
-                    style={{ width: trackWidthPx }}
+                    style={{ width: trackWidthPx, transform: `translate3d(${HIT_LINE_X}px, 0, 0)` }}
                   >
-                    {timeline.map((n) => {
-                      const done = n.idx < noteIndex;
-                      const isNext = n.idx === noteIndex;
-                      const st = KEY_STYLES[n.key];
-                      const sustainW = Math.max(36, Math.round(n.beats * PX_PER_BEAT - 8));
-                      return (
-                        <div
-                          key={n.idx}
-                          className="absolute top-2.5 bottom-2.5 flex items-center"
-                          style={{ left: n.beatAt * PX_PER_BEAT - 18 }}
-                        >
-                          {/* Beat Duration Sustain Bar */}
-                          <div
-                            className="h-3 rounded-r-full opacity-45"
-                            style={{
-                              width: sustainW,
-                              backgroundColor: done ? '#16A34A' : st.border,
-                              marginLeft: 18,
-                            }}
-                          />
-                          {/* Note Marker Tile */}
-                          <div
-                            className={`absolute left-0 flex h-12 w-9 flex-col items-center justify-center rounded-lg border-2 font-extrabold ${
-                              done ? 'opacity-25 scale-90' : isNext ? 'shadow-[0_0_12px_rgba(250,204,21,0.45)]' : ''
-                            }`}
-                            style={{
-                              backgroundColor: done ? '#14532D' : st.bg,
-                              borderColor: isNext ? '#FEF08A' : st.border,
-                              color: st.accent,
-                            }}
-                          >
-                            <span className="text-base leading-none">{n.key}</span>
-                            <span className="mt-0.5 text-[9px] font-medium opacity-90">
-                              {n.noteName}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    <NoteTrackTiles
+                      timeline={timeline}
+                      noteIndex={noteIndex}
+                      missedSet={missedSnapshot}
+                    />
                   </div>
                 </div>
 
@@ -601,13 +670,13 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
                         key={k}
                         type="button"
                         onClick={() => handleKeyAttempt(k)}
-                        className={`flex min-h-[72px] flex-col items-center justify-center rounded-xl border-2 cursor-pointer select-none transition-transform duration-75 ${
+                        className={`flex min-h-[72px] flex-col items-center justify-center rounded-xl border-2 cursor-pointer select-none ${
                           flash
                             ? flash.ok
-                              ? 'scale-95 border-[#4ADE80] bg-[#166534] text-white'
-                              : 'scale-95 border-[#EF4444] bg-[#991B1B] text-white'
+                              ? 'border-[#4ADE80] bg-[#166534] text-white'
+                              : 'border-[#EF4444] bg-[#991B1B] text-white'
                             : isTarget
-                            ? 'border-[#FACC15] bg-[#4C2F18] text-[#FEF08A] shadow-[0_0_14px_rgba(250,204,21,0.28)]'
+                            ? 'border-[#FACC15] bg-[#4C2F18] text-[#FEF08A]'
                             : 'border-[#5B3522] bg-[#FAF4E8] text-[#22130E] hover:bg-[#FFFDF8]'
                         }`}
                       >
@@ -636,26 +705,22 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
                 </h3>
                 <p className="mt-1 text-sm text-[#E7C9A9]">
                   {mistakes === 0
-                    ? `Everyone cheered — zero mistakes through all ${timeline.length} notes!`
-                    : `You performed the full ${timeline.length}-note carol (${score} pts) to warm applause!`}
+                    ? `Everyone cheered — zero mistakes! Entering Final Family Photo mode...`
+                    : `Wonderful performance (${score} pts)! Entering Final Family Photo mode...`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => startSong(songId)}
-                  className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#8C5738] bg-[#43251A] px-4 text-sm font-semibold text-[#FDE68A] hover:bg-[#573123] whitespace-nowrap cursor-pointer"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Replay Carol
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onComplete(score + (mistakes === 0 ? 250 : 0), mistakes === 0)}
+                  onClick={() => {
+                    clearTimers();
+                    const zeroMistakes = mistakesRef.current === 0;
+                    onCompleteRef.current(scoreRef.current + (zeroMistakes ? 250 : 0), zeroMistakes);
+                  }}
                   className="flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#D97706] px-5 text-sm font-bold text-[#FFF8EC] hover:bg-[#B45309] whitespace-nowrap cursor-pointer"
                 >
                   <Sparkles className="h-4 w-4" />
-                  Celebrate &amp; Finish
+                  Take Family Photo Now
                 </button>
               </div>
             </div>
@@ -665,3 +730,5 @@ export const PianoModal: React.FC<PianoModalProps> = ({ onComplete, onClose }) =
     </div>
   );
 };
+
+export const PianoModal = memo(PianoModalInner);

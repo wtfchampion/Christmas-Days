@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -36,14 +36,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { motion, MotionConfig } from 'motion/react';
-import { FuseBoxModal } from './components/FuseBoxModal';
 import { ItemPixelIcon } from './components/ItemPixelIcon';
-import { PianoModal } from './components/PianoModal';
-import { audioEngine, MusicTrackId } from './game/audio';
-import { ChristmasGameEngine } from './game/ChristmasGameEngine';
-import { CANVAS_H, CANVAS_W } from './game/stardewCabinRenderer';
-import {
+import type { MusicTrackId } from './game/audio';
+import type { ChristmasGameEngine } from './game/ChristmasGameEngine';
+import type {
   HudSnapshot,
   PlacedFurniture,
   PostcardFilter,
@@ -51,6 +47,16 @@ import {
   SnowmanNose,
   SnowmanScarf,
 } from './game/types';
+
+const GAME_CANVAS_W = 1120;
+const GAME_CANVAS_H = 630;
+
+const LazyFuseBoxModal = React.lazy(() =>
+  import('./components/FuseBoxModal').then((m) => ({ default: m.FuseBoxModal }))
+);
+const LazyPianoModal = React.lazy(() =>
+  import('./components/PianoModal').then((m) => ({ default: m.PianoModal }))
+);
 
 type DisplayMode = 'borderless' | 'fullscreen' | 'windowed';
 
@@ -149,7 +155,13 @@ interface PlayerTaskItem {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ChristmasGameEngine | null>(null);
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const audioRef = useRef<typeof import('./game/audio')['audioEngine'] | null>(null);
+
+  const [booting, setBooting] = useState<boolean>(true);
+  const [bootProgress, setBootProgress] = useState<number>(10);
+  const [bootStage, setBootStage] = useState<string>('Opening Cabin Doors...');
+
+  const [hud, setHud] = useState<HudSnapshot>({ ...INITIAL_HUD, state: 'TITLE_MENU' });
   const [studioLogoSrc, setStudioLogoSrc] = useState<string>('./logo.png');
   const [gameLogoSrc, setGameLogoSrc] = useState<string>('./game-logo.png');
   const [tasksOpen, setTasksOpen] = useState<boolean>(true);
@@ -159,15 +171,9 @@ export default function App() {
 
   // Settings state (Borderless by default!)
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  const [musicVolume, setMusicVolume] = useState<number>(() =>
-    Math.round(audioEngine.getMusicVolume() * 100)
-  );
-  const [sfxVolume, setSfxVolume] = useState<number>(() =>
-    Math.round(audioEngine.getSfxVolume() * 100)
-  );
-  const [trackMode, setTrackMode] = useState<MusicTrackId>(() =>
-    audioEngine.getTrackMode()
-  );
+  const [musicVolume, setMusicVolume] = useState<number>(65);
+  const [sfxVolume, setSfxVolume] = useState<number>(80);
+  const [trackMode, setTrackMode] = useState<MusicTrackId>('auto');
   const [displayMode, setDisplayMode] = useState<DisplayMode>(() => {
     try {
       const saved = localStorage.getItem('cd_display_mode');
@@ -182,31 +188,110 @@ export default function App() {
   const isDesktop = Boolean(window.desktopBridge?.isDesktop);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const engine = new ChristmasGameEngine(canvas, (snapshot) => {
-      setHud(snapshot);
-    });
-    engineRef.current = engine;
-    engine.startLoop();
+    let cancelled = false;
+    let engine: ChristmasGameEngine | null = null;
+    let firstGestureHandler: (() => void) | null = null;
 
-    // Ensure Web Audio unlocks & double-loads cleanly on first pointer/key gesture anywhere
-    const handleFirstGesture = () => {
-      audioEngine.unlock();
-      audioEngine.startMusic(false);
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    const preloadImageSafe = (src: string, timeoutMs: number) =>
+      new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, timeoutMs);
+        const img = new Image();
+        img.onload = () => {
+          window.clearTimeout(timer);
+          if (typeof img.decode === 'function') {
+            void img.decode().catch(() => {}).finally(resolve);
+          } else {
+            resolve();
+          }
+        };
+        img.onerror = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        img.src = src;
+      });
+
+    const bootGame = async () => {
+      // Let browser paint the Loading Screen first before parsing heavy game modules
+      await nextFrame();
+      if (cancelled) return;
+
+      setBootProgress(24);
+      setBootStage('Loading Game Engine & Holiday Audio...');
+
+      const [{ ChristmasGameEngine }, { audioEngine }] = await Promise.all([
+        import('./game/ChristmasGameEngine'),
+        import('./game/audio'),
+      ]);
+      if (cancelled) return;
+
+      audioRef.current = audioEngine;
+      setMusicVolume(Math.round(audioEngine.getMusicVolume() * 100));
+      setSfxVolume(Math.round(audioEngine.getSfxVolume() * 100));
+      setTrackMode(audioEngine.getTrackMode());
+
+      firstGestureHandler = () => {
+        audioEngine.unlock();
+      };
+      window.addEventListener('pointerdown', firstGestureHandler, { passive: true });
+      window.addEventListener('keydown', firstGestureHandler, { passive: true });
+
+      setBootProgress(58);
+      setBootStage('Building Cozy Cabin & Snowy Yard...');
+      await nextFrame();
+      if (cancelled) return;
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        engine = new ChristmasGameEngine(
+          canvas,
+          (snapshot) => {
+            setHud(snapshot);
+          },
+          { startAtTitle: true }
+        );
+        engineRef.current = engine;
+        engine.warmUp();
+        engine.startLoop();
+      }
+
+      setBootProgress(82);
+      setBootStage('Decorating Title & Preparing Piano...');
+
+      // Preload title banner (with fast cap) and pre-warm lazy modal chunks cleanly
+      await Promise.all([
+        preloadImageSafe('./game-logo.png', 1200),
+        import('./components/PianoModal').catch(() => {}),
+        import('./components/FuseBoxModal').catch(() => {}),
+      ]);
+      if (cancelled) return;
+
+      if (window.desktopBridge?.setDisplayMode) {
+        void window.desktopBridge.setDisplayMode(displayMode).catch(() => {});
+      }
+
+      setBootProgress(100);
+      setBootStage('Welcome Home!');
+      window.setTimeout(() => {
+        if (!cancelled) {
+          setBooting(false);
+          engineRef.current?.autoRestartMusicAfterLoad();
+        }
+      }, 160);
     };
-    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
-    window.addEventListener('keydown', handleFirstGesture, { passive: true });
 
-    // Sync initial desktop display mode (defaults to borderless)
-    if (window.desktopBridge?.setDisplayMode) {
-      void window.desktopBridge.setDisplayMode(displayMode).catch(() => {});
-    }
+    void bootGame();
 
     return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('keydown', handleFirstGesture);
-      engine.destroy();
+      cancelled = true;
+      if (firstGestureHandler) {
+        window.removeEventListener('pointerdown', firstGestureHandler);
+        window.removeEventListener('keydown', firstGestureHandler);
+      }
+      engine?.destroy();
       engineRef.current = null;
     };
   }, []);
@@ -237,22 +322,30 @@ export default function App() {
 
   const handleMusicVolumeChange = (val: number) => {
     setMusicVolume(val);
-    audioEngine.unlock();
-    audioEngine.setMusicVolume(val / 100);
+    audioRef.current?.unlock();
+    audioRef.current?.setMusicVolume(val / 100);
   };
 
   const handleSfxVolumeChange = (val: number) => {
     setSfxVolume(val);
-    audioEngine.unlock();
-    audioEngine.setSfxVolume(val / 100);
-    audioEngine.playPickup();
+    audioRef.current?.unlock();
+    audioRef.current?.setSfxVolume(val / 100);
+    audioRef.current?.playPickup();
   };
 
   const handleTrackChange = (id: MusicTrackId) => {
     setTrackMode(id);
-    audioEngine.unlock();
-    audioEngine.setTrackMode(id);
+    audioRef.current?.unlock();
+    audioRef.current?.setTrackMode(id);
   };
+
+  const handlePianoComplete = useCallback((bonusScore: number, zeroMistakes: boolean) => {
+    engineRef.current?.completePianoConcert(bonusScore, zeroMistakes);
+  }, []);
+
+  const handlePianoClose = useCallback(() => {
+    engineRef.current?.closePianoModal();
+  }, []);
 
   const handleExitGame = async () => {
     setSettingsOpen(false);
@@ -264,7 +357,7 @@ export default function App() {
         // fallback to graceful exit screen
       }
     }
-    audioEngine.stopMusic();
+    audioRef.current?.stopMusic();
     setExitedScreen(true);
   };
 
@@ -320,10 +413,23 @@ export default function App() {
   const tasks: PlayerTaskItem[] = [
     {
       id: 'crates',
-      title: 'Bring & Open Crates',
+      title: 'Bring & Open All Crates',
       detail:
-        'Walk outside into the snow, click a red crate (or press Space near it) to pick it up, then bring it inside the cabin and press Space to unpack furniture into your Inventory.',
-      done: hud.cratesOutside === 0,
+        'Walk outside into the snow, click a red crate (or press Space near it) to pick it up, then bring EVERY outdoor crate inside and press Space to unpack all items into your Inventory.',
+      done: hud.cratesOutside === 0 && hud.carryingKind !== 'crate',
+    },
+    {
+      id: 'place_all',
+      title:
+        hud.unpackedDockItems.length > 0
+          ? `Place All Items (${hud.unpackedDockItems.length} left)`
+          : 'Place All Decor Items',
+      detail:
+        'Use every item from your bottom-right Inventory to fully furnish the cabin! Guests will only arrive once all crates are opened and 0 items remain in your Inventory.',
+      done:
+        hud.cratesOutside === 0 &&
+        hud.carryingKind !== 'crate' &&
+        hud.unpackedDockItems.length === 0,
     },
     {
       id: 'tree',
@@ -336,7 +442,7 @@ export default function App() {
       id: 'table_chairs',
       title: 'Arrange Table & Chairs',
       detail:
-        'Unpack the Dining Table Box and Living Room Box. Place the Holiday Table plus chairs or sofa anywhere inside. Drag any placed item to move it or press R to rotate.',
+        'Unpack the Dining Table Box and Living Room Box. Place the Holiday Table plus chairs or sofa anywhere inside. Drag any placed item to move it or press R / Scroll to rotate.',
       done: hud.checklist.tableAndChairsPlaced,
     },
     {
@@ -379,114 +485,76 @@ export default function App() {
   const doneCount = tasks.filter((t) => t.done).length;
 
   return (
-    <MotionConfig reducedMotion="user">
     <div className="relative w-screen h-screen bg-[#120507] flex items-center justify-center overflow-hidden select-none">
       {/* High-Resolution 1120x630 Pixel-Art Canvas */}
       <div className="relative w-full h-full flex items-center justify-center bg-[#120507]">
         <canvas
           ref={canvasRef}
-          width={CANVAS_W}
-          height={CANVAS_H}
+          width={GAME_CANVAS_W}
+          height={GAME_CANVAS_H}
           className="pixel-canvas w-full h-full object-contain cursor-crosshair"
         />
       </div>
 
-      {/* 1. ANIMATED MOTION CHAMP STUDIO SPLASH SCREEN (logo.png) */}
-      {hud.state === 'SPLASH' && (
+      {/* 1. INSTANT IN-GAME LOADING SCREEN (Paints immediately while async engine loads) */}
+      {(booting || hud.state === 'SPLASH') && (
         <div
-          onClick={() => engineRef.current?.skipSplash()}
-          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140507] cursor-pointer px-6 overflow-hidden"
+          onClick={() => !booting && engineRef.current?.skipSplash()}
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140507] px-6 overflow-hidden"
         >
           <div className="absolute inset-4 border-2 border-[#991B1B]/60 pointer-events-none" />
+          <div className="absolute top-4 left-4 right-4 h-2 candy-trim pointer-events-none opacity-90" />
+          <div className="absolute bottom-4 left-4 right-4 h-2 candy-trim pointer-events-none opacity-90" />
 
-          <motion.div
-            initial={{ scaleX: 0, opacity: 0 }}
-            animate={{ scaleX: 1, opacity: 0.9 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute top-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
-          />
-          <motion.div
-            initial={{ scaleX: 0, opacity: 0 }}
-            animate={{ scaleX: 1, opacity: 0.9 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute bottom-4 left-4 right-4 h-2 candy-trim pointer-events-none origin-center"
-          />
-
-          <div className="relative flex flex-col items-center text-center gap-5 max-w-md">
-            {/* Soft Crimson Ambient Glow Pulse Behind Studio Logo */}
-            <motion.div
+          <div className="relative flex flex-col items-center text-center gap-5 max-w-md w-full">
+            <div
               aria-hidden="true"
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: [0.3, 0.6, 0.4], scale: [0.9, 1.08, 0.98] }}
-              transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute -top-6 w-56 h-56 rounded-full bg-[#DC2626]/30 blur-2xl pointer-events-none"
+              className="absolute -top-6 w-52 h-52 rounded-full bg-[#DC2626]/25 blur-2xl pointer-events-none"
             />
 
-            {/* Animated Studio Logo Box with Float + Shimmer Sweep */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.76, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <motion.div
-                animate={{ y: [0, -5, 0] }}
-                transition={{ duration: 2.0, repeat: Infinity, ease: 'easeInOut', delay: 0.25 }}
-                className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center p-4 pixel-panel bg-[#24090C] overflow-hidden"
-              >
-                <motion.img
-                  src={studioLogoSrc}
-                  onError={handleStudioLogoError}
-                  alt="Champ Studio Logo"
-                  referrerPolicy="no-referrer"
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.32, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-                  className="w-full h-full object-contain drop-shadow-[0_4px_0_rgba(127,29,29,0.9)]"
-                />
-                {/* Diagonal Light Gleam Sweep */}
-                <motion.div
-                  aria-hidden="true"
-                  initial={{ x: '-140%', opacity: 0 }}
-                  animate={{ x: '160%', opacity: [0, 0.45, 0] }}
-                  transition={{ duration: 0.7, delay: 0.22, ease: 'easeInOut' }}
-                  className="absolute inset-y-0 w-12 bg-gradient-to-r from-transparent via-white/40 to-transparent -skew-x-12 pointer-events-none"
-                />
-              </motion.div>
-            </motion.div>
-
-            <div className="space-y-1.5">
-              <motion.h1
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.32, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                className="font-display-pixel text-xl sm:text-2xl text-[#FFF8F6] tracking-wider"
-              >
-                CHAMP STUDIO
-              </motion.h1>
-              <motion.p
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="font-ui-pixel text-sm text-[#FCA5A5] tracking-wide"
-              >
-                A Christmas Game by wtfchampion
-              </motion.p>
+            <div className="relative w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center p-3.5 pixel-panel bg-[#24090C]">
+              <img
+                src={studioLogoSrc}
+                onError={handleStudioLogoError}
+                alt="Champ Studio Logo"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain drop-shadow-[0_4px_0_rgba(127,29,29,0.9)]"
+              />
             </div>
 
-            <motion.span
-              initial={{ opacity: 0 }}
-              animate={{ opacity: [0.4, 0.9, 0.4] }}
-              transition={{ duration: 1.2, repeat: Infinity, delay: 0.3 }}
-              className="font-ui-pixel text-xs text-[#FFF8F6]/75 mt-2"
-            >
-              Click or press Space to continue
-            </motion.span>
+            <div className="space-y-1">
+              <h1 className="font-display-pixel text-lg sm:text-2xl text-[#FFF8F6] tracking-wider">
+                CHRISTMAS DAYS
+              </h1>
+              <p className="font-ui-pixel text-xs sm:text-sm text-[#FCA5A5] tracking-wide">
+                Champ Studio · by wtfchampion
+              </p>
+            </div>
+
+            {/* Pixel Progress Bar */}
+            <div className="w-full max-w-xs space-y-2 pt-1">
+              <div className="w-full h-5 bg-[#24090C] border-2 border-[#FFF8F6]/85 p-0.5 shadow-[0_4px_0_#7F1D1D]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#DC2626] via-[#EF4444] to-[#FEF08A] transition-[width] duration-200 ease-out"
+                  style={{ width: `${booting ? bootProgress : 100}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-ui-pixel text-[#FEE2E2]">
+                <span className="flex items-center gap-1.5">
+                  <Snowflake className="w-3.5 h-3.5 text-[#93C5FD] animate-spin" />
+                  <span>{booting ? bootStage : 'Click or press Space to continue'}</span>
+                </span>
+                <span className="font-mono-num font-bold text-[#FEF08A]">
+                  {booting ? bootProgress : 100}%
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* 2. TITLE MENU OVERLAY WITH OFFICIAL CHRISTMAS DAYS LOGO & CREATOR LINKS */}
-      {hud.state === 'TITLE_MENU' && (
+      {!booting && hud.state === 'TITLE_MENU' && (
         <div className="absolute inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 bg-gradient-to-b from-[#140507]/80 via-[#140507]/20 to-[#140507]/88">
           <div className="flex flex-wrap items-center justify-between gap-4">
             {/* Creator & Studio Card with Telegram + GitHub Links */}
@@ -626,7 +694,13 @@ export default function App() {
               <div className="flex items-center gap-1.5 text-xs text-[#FFF8F6] whitespace-nowrap">
                 <Package className="w-4 h-4 text-[#FCA5A5]" />
                 <span className="font-mono-num">
-                  {hud.cratesOutside > 0 ? `${hud.cratesOutside} Crates Out` : 'All Opened'}
+                  {hud.cratesOutside > 0
+                    ? `${hud.cratesOutside} Crates Out`
+                    : hud.carryingKind === 'crate'
+                    ? 'Open Held Crate'
+                    : hud.unpackedDockItems.length > 0
+                    ? `${hud.unpackedDockItems.length} Items Left`
+                    : 'House Furnished!'}
                 </span>
               </div>
 
@@ -946,36 +1020,50 @@ export default function App() {
       {hud.state === 'CELEBRATION' && (
         <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="pixel-panel px-4 py-2 flex items-center gap-2.5 bg-[#1C0709]/92">
+            <div className="pixel-panel px-4 py-2 flex items-center gap-2.5 bg-[#1C0709]/92 border-[#FEF08A]">
               <Sparkles className="w-4 h-4 text-[#FEF08A] shrink-0" />
               <span className="font-ui-pixel text-xs font-bold text-[#FFF8F6]">
-                {hud.hasPianoPlaced
-                  ? hud.pianoCompleted
-                    ? 'Wonderful Christmas Carol! Play again or open Postcard Camera!'
-                    : 'Everyone Gathered! Walk to / click the Piano to play a Christmas Carol!'
+                {hud.hasPianoPlaced && !hud.pianoCompleted
+                  ? 'All Family Here! Now Walk to the Marked Piano & Play to Start the Family Photo!'
+                  : hud.hasPianoPlaced
+                  ? 'Wonderful Christmas Carol! Play again or open Postcard Camera!'
                   : 'Everyone Gathered! Ready for your Christmas Postcard Camera!'}
               </span>
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
-              {hud.hasPianoPlaced && (
+              {hud.hasPianoPlaced && !hud.pianoCompleted && (
                 <button
                   type="button"
-                  onClick={() => engineRef.current?.sitAtPianoAndOpen()}
-                  className="pixel-btn-white h-9 px-3.5 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+                  onClick={() => engineRef.current?.walkToPiano()}
+                  className="pixel-btn-red h-9 px-4 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A] animate-pulse"
                 >
-                  <Music className="w-4 h-4 text-[#B45309]" />
-                  <span>{hud.pianoCompleted ? 'Play Piano Again' : 'Sit at Piano'}</span>
+                  <Music className="w-4 h-4 text-[#FEF08A]" />
+                  <span>Go to Marked Piano</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => engineRef.current?.enterPostcardMode()}
-                className="pixel-btn-red h-9 px-4 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
-              >
-                <Camera className="w-4 h-4" />
-                <span>Open Postcard Camera</span>
-              </button>
+              {(!hud.hasPianoPlaced || hud.pianoCompleted) && (
+                <>
+                  {hud.hasPianoPlaced && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.sitAtPianoAndOpen()}
+                      className="pixel-btn-white h-9 px-3.5 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+                    >
+                      <Music className="w-4 h-4 text-[#B45309]" />
+                      <span>Play Piano Again</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.enterPostcardMode()}
+                    className="pixel-btn-red h-9 px-4 flex items-center gap-1.5 text-xs font-bold whitespace-nowrap cursor-pointer border-[#FEF08A]"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Open Postcard Camera</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => engineRef.current?.toggleMusic()}
@@ -1008,7 +1096,9 @@ export default function App() {
               <div />
             )}
             <div className="pixel-panel px-3 py-1.5 text-[11px] font-bold text-[#FEE2E2] bg-[#1C0709]/90">
-              WASD / Click Move · Space Interact · Play Piano or Snap Postcard!
+              {hud.hasPianoPlaced && !hud.pianoCompleted
+                ? 'WASD / Click Move · Walk to the marked Piano & press Space to play!'
+                : 'WASD / Click Move · Space Interact · Snap your Christmas Postcard!'}
             </div>
           </div>
         </div>
@@ -1337,20 +1427,22 @@ export default function App() {
 
       {/* 6b. FUSE BOX 3-WIRE REPAIR MINI-GAME */}
       {hud.fusePuzzleOpen && hud.state === 'PLAYING' && (
-        <FuseBoxModal
-          onComplete={() => engineRef.current?.completeFuseRepair()}
-          onClose={() => engineRef.current?.closeFusePuzzle()}
-        />
+        <Suspense fallback={null}>
+          <LazyFuseBoxModal
+            onComplete={() => engineRef.current?.completeFuseRepair()}
+            onClose={() => engineRef.current?.closeFusePuzzle()}
+          />
+        </Suspense>
       )}
 
       {/* 6b-2. UPRIGHT PIANO WASD RHYTHM MINI-GAME */}
       {hud.pianoModalOpen && (
-        <PianoModal
-          onComplete={(bonusScore, zeroMistakes) =>
-            engineRef.current?.completePianoConcert(bonusScore, zeroMistakes)
-          }
-          onClose={() => engineRef.current?.closePianoModal()}
-        />
+        <Suspense fallback={null}>
+          <LazyPianoModal
+            onComplete={handlePianoComplete}
+            onClose={handlePianoClose}
+          />
+        </Suspense>
       )}
 
       {/* 6c. CUSTOM SNOWMAN STYLIST MODAL */}
@@ -1751,8 +1843,8 @@ export default function App() {
               onClick={() => {
                 setExitedScreen(false);
                 engineRef.current?.returnToTitle();
-                audioEngine.unlock();
-                audioEngine.startMusic(true);
+                audioRef.current?.unlock();
+                audioRef.current?.startMusic(true);
               }}
               className="pixel-btn-red h-10 px-5 text-xs font-bold cursor-pointer mx-auto inline-flex items-center gap-2"
             >
@@ -1763,6 +1855,5 @@ export default function App() {
         </div>
       )}
     </div>
-    </MotionConfig>
   );
 }
